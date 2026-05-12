@@ -1,0 +1,110 @@
+#pragma once
+
+#include "../CommandBuffer.h"
+#include "VulkanTypes.h"
+
+namespace rhi {
+namespace vulkan {
+
+class VulkanDevice;
+class VulkanBuffer;
+class VulkanTexture;
+class VulkanPipeline;
+class VulkanRenderPass;
+
+class VulkanCommandBuffer : public CommandBuffer {
+public:
+    explicit VulkanCommandBuffer(VulkanDevice& device);
+    ~VulkanCommandBuffer() override;
+
+    // Recording
+    void begin() override;
+    void end() override;
+    void reset() override;
+
+    // Render pass
+    void beginRenderPass(RenderPass* renderPass, 
+                        const std::vector<ClearColorValue>& clearColors = {}, 
+                        const ClearDepthStencilValue* depthStencil = nullptr) override;
+    void endRenderPass() override;
+    void nextSubpass() override;
+
+    // Pipeline binding
+    void bindPipeline(Pipeline* pipeline) override;
+    void bindVertexBuffer(Buffer* buffer, uint32_t binding = 0, DeviceSize offset = 0) override;
+    void bindIndexBuffer(Buffer* buffer, IndexType indexType, DeviceSize offset = 0) override;
+
+    // Dynamic state
+    void setViewport(const Viewport& viewport) override;
+    void setScissor(const Rect2D& scissor) override;
+    void setBlendConstants(float r, float g, float b, float a) override;
+    void setDepthBias(float constantFactor, float clamp, float slopeFactor) override;
+    void setStencilReference(uint32_t reference) override;
+
+    // Draw commands
+    void draw(uint32_t vertexCount, uint32_t instanceCount = 1, 
+              uint32_t firstVertex = 0, uint32_t firstInstance = 0) override;
+    void drawIndexed(uint32_t indexCount, uint32_t instanceCount = 1, 
+                     uint32_t firstIndex = 0, int32_t vertexOffset = 0, 
+                     uint32_t firstInstance = 0) override;
+    void drawIndirect(Buffer* buffer, DeviceSize offset, 
+                      uint32_t drawCount, uint32_t stride) override;
+    void drawIndexedIndirect(Buffer* buffer, DeviceSize offset, 
+                             uint32_t drawCount, uint32_t stride) override;
+
+    // Compute commands
+    void dispatch(uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ) override;
+    void dispatchIndirect(Buffer* buffer, DeviceSize offset) override;
+
+    // Transfer commands
+    void copyBuffer(Buffer* src, Buffer* dst, 
+                    DeviceSize srcOffset, DeviceSize dstOffset, DeviceSize size) override;
+    void copyBufferToTexture(Buffer* src, Texture* dst, 
+                             DeviceSize bufferOffset, const Offset3D& textureOffset, 
+                             const Extent3D& extent, uint32_t mipLevel = 0, 
+                             uint32_t arrayLayer = 0) override;
+    void copyTextureToBuffer(Texture* src, Buffer* dst, 
+                             const Offset3D& textureOffset, const Extent3D& extent, 
+                             DeviceSize bufferOffset, uint32_t mipLevel = 0, 
+                             uint32_t arrayLayer = 0) override;
+    void copyTexture(Texture* src, Texture* dst, 
+                     const Offset3D& srcOffset, const Offset3D& dstOffset, 
+                     const Extent3D& extent, uint32_t srcMipLevel = 0, 
+                     uint32_t dstMipLevel = 0, uint32_t srcArrayLayer = 0, 
+                     uint32_t dstArrayLayer = 0) override;
+
+    // Resource barriers
+    void bufferBarrier(Buffer* buffer) override;
+    void textureBarrier(Texture* texture) override;
+
+    // Push constants
+    void pushConstants(ShaderStage stages, uint32_t offset, 
+                       uint32_t size, const void* data) override;
+
+    // Debug markers
+    void beginDebugLabel(const char* name, float r = 1.0f, float g = 1.0f, 
+                         float b = 1.0f, float a = 1.0f) override;
+    void endDebugLabel() override;
+    void insertDebugLabel(const char* name, float r = 1.0f, float g = 1.0f, 
+                          float b = 1.0f, float a = 1.0f) override;
+
+    // Vulkan-specific
+    VkCommandBuffer getHandle() const { return m_commandBuffer; }
+
+    // Utility for image layout transitions
+    void transitionImageLayout(VkImage image, VkFormat format,
+                               VkImageLayout oldLayout, VkImageLayout newLayout,
+                               uint32_t mipLevels = 1, uint32_t arrayLayers = 1);
+
+private:
+    VulkanDevice& m_device;
+    VkCommandBuffer m_commandBuffer = VK_NULL_HANDLE;
+    
+    // Current state tracking
+    VulkanPipeline* m_currentPipeline = nullptr;
+    VulkanRenderPass* m_currentRenderPass = nullptr;
+    VkPipelineLayout m_currentPipelineLayout = VK_NULL_HANDLE;
+};
+
+} // namespace vulkan
+} // namespace rhi
