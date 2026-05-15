@@ -24,6 +24,7 @@ public:
 
     // Render pass
     virtual void beginRenderPass(RenderPass* renderPass, const std::vector<ClearColorValue>& clearColors = {}, const ClearDepthStencilValue* depthStencil = nullptr) = 0;
+    virtual void beginRenderPass(RenderPass* renderPass, const std::vector<Texture*>& colorAttachments, Texture* depthAttachment, const std::vector<ClearColorValue>& clearColors = {}, const ClearDepthStencilValue* depthStencil = nullptr) = 0;
     virtual void endRenderPass() = 0;
     virtual void nextSubpass() = 0;
 
@@ -35,6 +36,13 @@ public:
     // Dynamic state
     virtual void setViewport(const Viewport& viewport) = 0;
     virtual void setScissor(const Rect2D& scissor) = 0;
+    // Convenience overloads
+    void setViewport(float x, float y, float width, float height, float minDepth = 0.0f, float maxDepth = 1.0f) {
+        setViewport({x, y, width, height, minDepth, maxDepth});
+    }
+    void setScissor(int32_t x, int32_t y, uint32_t width, uint32_t height) {
+        setScissor({{x, y}, {width, height}});
+    }
     virtual void setBlendConstants(float r, float g, float b, float a) = 0;
     virtual void setDepthBias(float constantFactor, float clamp, float slopeFactor) = 0;
     virtual void setStencilReference(uint32_t reference) = 0;
@@ -61,6 +69,10 @@ public:
 
     // Push constants
     virtual void pushConstants(ShaderStage stages, uint32_t offset, uint32_t size, const void* data) = 0;
+
+    // Descriptor binding
+    virtual void bindTexture(uint32_t set, uint32_t binding, Texture* texture, Sampler* sampler) = 0;
+    virtual void bindUniformBuffer(uint32_t set, uint32_t binding, Buffer* buffer) = 0;
 
     // Debug markers
     virtual void beginDebugLabel(const char* name, float r = 1.0f, float g = 1.0f, float b = 1.0f, float a = 1.0f) = 0;

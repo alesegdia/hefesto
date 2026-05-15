@@ -37,6 +37,10 @@ VulkanSwapchain::~VulkanSwapchain() {
     // Note: Surface is owned by VulkanDevice, not destroyed here
 }
 
+Texture* VulkanSwapchain::getTexture(uint32_t index) const {
+    return m_images[index].get();
+}
+
 void VulkanSwapchain::createSwapchain() {
     vkb::SwapchainBuilder swapchainBuilder{
         m_device.getPhysicalDevice(),

@@ -5,10 +5,18 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Find packages
-find_package(Vulkan REQUIRED)
+find_package(VulkanLoader REQUIRED)
 find_package(glfw3 REQUIRED)
 find_package(vk-bootstrap REQUIRED)
 find_package(VulkanMemoryAllocator REQUIRED)
+find_package(imgui REQUIRED)
+
+# Determine imgui bindings directory from the Conan package folder
+if(DEFINED imgui_PACKAGE_FOLDER_RELEASE)
+    set(IMGUI_BINDINGS_DIR "${imgui_PACKAGE_FOLDER_RELEASE}/res/bindings")
+elseif(DEFINED imgui_PACKAGE_FOLDER_DEBUG)
+    set(IMGUI_BINDINGS_DIR "${imgui_PACKAGE_FOLDER_DEBUG}/res/bindings")
+endif()
 
 # RHI source files
 set(RHI_SOURCES
@@ -62,7 +70,7 @@ target_include_directories(HefestoRHI PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 target_link_libraries(HefestoRHI
     PUBLIC
-        Vulkan::Vulkan
+        Vulkan::Loader
         glfw
         vk-bootstrap::vk-bootstrap
         GPUOpen::VulkanMemoryAllocator
@@ -71,17 +79,50 @@ target_link_libraries(HefestoRHI
 # Main executable (legacy)
 add_executable(${PROJECT_NAME} src/main.cpp)
 target_link_libraries(${PROJECT_NAME} PRIVATE HefestoRHI)
+set_target_properties(${PROJECT_NAME} PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 
-# Cube sample
-add_executable(CubeDemo samples/cube/main.cpp)
-target_link_libraries(CubeDemo PRIVATE HefestoRHI)
+# Discover and build all samples
+file(GLOB SAMPLE_DIRS RELATIVE ${CMAKE_SOURCE_DIR}/samples ${CMAKE_SOURCE_DIR}/samples/*)
 
-# Copy shaders to build directory
-add_custom_command(TARGET CubeDemo POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:CubeDemo>/shaders
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${CMAKE_SOURCE_DIR}/shaders/cube.vert.spv
-        ${CMAKE_SOURCE_DIR}/shaders/cube.frag.spv
-        $<TARGET_FILE_DIR:CubeDemo>/shaders/
-    COMMENT "Copying shaders to build directory"
-)
+foreach(SAMPLE ${SAMPLE_DIRS})
+    if(IS_DIRECTORY ${CMAKE_SOURCE_DIR}/samples/${SAMPLE})
+        # Convert folder name to PascalCase executable name (e.g. advanced_lighting -> AdvancedLightingDemo)
+        string(REPLACE "_" ";" SAMPLE_PARTS ${SAMPLE})
+        set(SAMPLE_TARGET_NAME "")
+        foreach(PART ${SAMPLE_PARTS})
+            string(SUBSTRING ${PART} 0 1 FIRST_CHAR)
+            string(TOUPPER ${FIRST_CHAR} FIRST_CHAR_UPPER)
+            string(LENGTH ${PART} PART_LEN)
+            math(EXPR REST_LEN "${PART_LEN} - 1")
+            string(SUBSTRING ${PART} 1 ${REST_LEN} REST)
+            string(APPEND SAMPLE_TARGET_NAME "${FIRST_CHAR_UPPER}${REST}")
+        endforeach()
+        string(APPEND SAMPLE_TARGET_NAME "Demo")
+
+        add_executable(${SAMPLE_TARGET_NAME} samples/${SAMPLE}/main.cpp)
+        target_link_libraries(${SAMPLE_TARGET_NAME} PRIVATE HefestoRHI)
+        set_target_properties(${SAMPLE_TARGET_NAME} PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+
+        if(SAMPLE STREQUAL "advanced_lighting")
+            target_sources(${SAMPLE_TARGET_NAME} PRIVATE
+                ${IMGUI_BINDINGS_DIR}/imgui_impl_vulkan.cpp
+                ${IMGUI_BINDINGS_DIR}/imgui_impl_glfw.cpp
+            )
+            target_link_libraries(${SAMPLE_TARGET_NAME} PRIVATE imgui::imgui)
+            target_include_directories(${SAMPLE_TARGET_NAME} PRIVATE
+                ${IMGUI_BINDINGS_DIR}
+                ${imgui_PACKAGE_FOLDER_RELEASE}/include
+            )
+        endif()
+
+        # Copy all shaders to sample's build directory
+        file(GLOB SHADER_FILES ${CMAKE_SOURCE_DIR}/shaders/*.spv)
+        add_custom_command(TARGET ${SAMPLE_TARGET_NAME} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${SAMPLE_TARGET_NAME}>/shaders
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${SHADER_FILES}
+                $<TARGET_FILE_DIR:${SAMPLE_TARGET_NAME}>/shaders/
+            COMMENT "Copying shaders for ${SAMPLE_TARGET_NAME}"
+        )
+    endif()
+endforeach()

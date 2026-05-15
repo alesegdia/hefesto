@@ -21,6 +21,7 @@ public:
     // Vulkan-specific
     VkPipeline getHandle() const { return m_pipeline; }
     VkPipelineLayout getLayout() const { return m_pipelineLayout; }
+    VkDescriptorSetLayout getDescriptorSetLayout() const { return m_descriptorSetLayout; }
 
 private:
     void createGraphicsPipeline(const PipelineDesc& desc);

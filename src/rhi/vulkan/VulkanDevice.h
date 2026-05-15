@@ -65,6 +65,11 @@ public:
     VkQueue getTransferQueue() const { return m_transferQueue; }
     VkCommandPool getCommandPool() const { return m_commandPool; }
     VkSurfaceKHR getSurface() const { return m_surface; }
+    VkDescriptorPool getDescriptorPool() const { return m_descriptorPool; }
+
+    // Descriptor set helpers
+    VkDescriptorSet allocateDescriptorSet(VkDescriptorSetLayout layout);
+    void freeDescriptorSet(VkDescriptorSet set);
 
     // Debug utilities
     void setDebugName(VkObjectType objectType, uint64_t handle, const char* name);
@@ -75,6 +80,7 @@ private:
     void createLogicalDevice();
     void createAllocator();
     void createCommandPool();
+    void createDescriptorPool();
     void queryCapabilities();
 
     // Vulkan objects
@@ -84,6 +90,7 @@ private:
     VkDevice m_device = VK_NULL_HANDLE;
     VmaAllocator m_allocator = VK_NULL_HANDLE;
     VkCommandPool m_commandPool = VK_NULL_HANDLE;
+    VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
     VkSurfaceKHR m_surface = VK_NULL_HANDLE;  // Temporary surface for device selection
 
     // Queues

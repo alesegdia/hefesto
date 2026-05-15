@@ -3,6 +3,7 @@
 #include "VulkanShader.h"
 #include "VulkanRenderPass.h"
 #include <stdexcept>
+#include <iostream>
 
 namespace rhi {
 namespace vulkan {
@@ -42,48 +43,98 @@ VulkanPipeline::~VulkanPipeline() {
 }
 
 void VulkanPipeline::createPipelineLayout(const std::vector<VulkanShader*>& shaders) {
-    // Create an empty descriptor set layout for now
-    // TODO: Implement proper descriptor set layout based on shader reflection
-    VkDescriptorSetLayoutCreateInfo layoutInfo = {};
-    layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layoutInfo.bindingCount = 0;
-    layoutInfo.pBindings = nullptr;
-
-    VK_CHECK(vkCreateDescriptorSetLayout(m_device.getDevice(), &layoutInfo, nullptr, 
-                                         &m_descriptorSetLayout));
-
-    // Gather push constant ranges from shaders
-    std::vector<VkPushConstantRange> pushConstantRanges;
+    // Collect all descriptor bindings from shader reflection
+    std::vector<VkDescriptorSetLayoutBinding> layoutBindings;
     for (auto* shader : shaders) {
-        if (shader) {
-            for (const auto& pc : shader->getPushConstants()) {
-                VkPushConstantRange range = {};
-                range.stageFlags = toVkShaderStage(pc.stageFlags);
-                range.offset = pc.offset;
-                range.size = pc.size;
-                pushConstantRanges.push_back(range);
+        if (!shader) continue;
+        for (const auto& rb : shader->getBindings()) {
+            VkDescriptorSetLayoutBinding lb = {};
+            lb.binding         = rb.binding;
+            lb.descriptorCount = rb.count;
+            lb.stageFlags      = toVkShaderStage(shader->getStage());
+
+            switch (rb.descriptorType) {
+                case DescriptorType::UniformBuffer:
+                    lb.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; break;
+                case DescriptorType::StorageBuffer:
+                    lb.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; break;
+                case DescriptorType::CombinedImageSampler:
+                    lb.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; break;
+                case DescriptorType::SampledImage:
+                    lb.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; break;
+                case DescriptorType::StorageImage:
+                    lb.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; break;
+                case DescriptorType::Sampler:
+                    lb.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER; break;
+                default:
+                    lb.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; break;
             }
+
+            // Merge if same binding already exists (multiple shader stages)
+            bool merged = false;
+            for (auto& existing : layoutBindings) {
+                if (existing.binding == lb.binding && existing.descriptorType == lb.descriptorType) {
+                    existing.stageFlags |= lb.stageFlags;
+                    merged = true;
+                    break;
+                }
+            }
+            if (!merged) layoutBindings.push_back(lb);
         }
     }
 
-    // If no push constants from reflection, add a default range for MVP matrix (common use case)
-    // This allows shaders with push constants to work without explicit reflection
+    VkDescriptorSetLayoutCreateInfo layoutInfo = {};
+    layoutInfo.sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    layoutInfo.bindingCount = static_cast<uint32_t>(layoutBindings.size());
+    layoutInfo.pBindings    = layoutBindings.empty() ? nullptr : layoutBindings.data();
+
+    std::cout << "[Pipeline] Creating descriptor set layout with "
+              << layoutBindings.size() << " binding(s):" << std::endl;
+    for (const auto& lb : layoutBindings) {
+        const char* typeName =
+            (lb.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)          ? "UniformBuffer" :
+            (lb.descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)  ? "CombinedImageSampler" :
+            (lb.descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)          ? "StorageBuffer" :
+            (lb.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE)           ? "SampledImage" :
+            (lb.descriptorType == VK_DESCRIPTOR_TYPE_SAMPLER)                 ? "Sampler" : "other";
+        std::cout << "[Pipeline]   binding=" << lb.binding
+                  << " type=" << typeName
+                  << " count=" << lb.descriptorCount << std::endl;
+    }
+
+    VK_CHECK(vkCreateDescriptorSetLayout(m_device.getDevice(), &layoutInfo, nullptr,
+                                         &m_descriptorSetLayout));
+
+    // Collect push constant ranges from shader reflection
+    std::vector<VkPushConstantRange> pushConstantRanges;
+    for (auto* shader : shaders) {
+        if (!shader) continue;
+        for (const auto& pc : shader->getPushConstants()) {
+            VkPushConstantRange range = {};
+            range.stageFlags = toVkShaderStage(pc.stageFlags);
+            range.offset     = pc.offset;
+            range.size       = pc.size;
+            pushConstantRanges.push_back(range);
+        }
+    }
+
+    // If no push constants found via reflection, use a generous default covering all stages
     if (pushConstantRanges.empty()) {
         VkPushConstantRange defaultRange = {};
         defaultRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-        defaultRange.offset = 0;
-        defaultRange.size = 128; // 2x mat4 (128 bytes covers most common push constant uses)
+        defaultRange.offset     = 0;
+        defaultRange.size       = 256;
         pushConstantRanges.push_back(defaultRange);
     }
 
     VkPipelineLayoutCreateInfo pipelineLayoutInfo = {};
-    pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    pipelineLayoutInfo.setLayoutCount = 1;
-    pipelineLayoutInfo.pSetLayouts = &m_descriptorSetLayout;
+    pipelineLayoutInfo.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pipelineLayoutInfo.setLayoutCount         = 1;
+    pipelineLayoutInfo.pSetLayouts            = &m_descriptorSetLayout;
     pipelineLayoutInfo.pushConstantRangeCount = static_cast<uint32_t>(pushConstantRanges.size());
-    pipelineLayoutInfo.pPushConstantRanges = pushConstantRanges.data();
+    pipelineLayoutInfo.pPushConstantRanges    = pushConstantRanges.data();
 
-    VK_CHECK(vkCreatePipelineLayout(m_device.getDevice(), &pipelineLayoutInfo, nullptr, 
+    VK_CHECK(vkCreatePipelineLayout(m_device.getDevice(), &pipelineLayoutInfo, nullptr,
                                     &m_pipelineLayout));
 }
 

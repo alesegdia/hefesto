@@ -22,6 +22,10 @@
 #include <chrono>
 #include <cmath>
 
+#include "imgui.h"
+#include "imgui_impl_glfw.h"
+#include "imgui_impl_vulkan.h"
+
 // ============================================================================
 // Math utilities
 // ============================================================================
@@ -172,6 +176,29 @@ struct CompositePushConstants {
     float pad;
 };
 
+struct DebugSettings {
+    // Bloom
+    bool bloomEnabled       = true;
+    float bloomThreshold    = 0.8f;  // luminance above which pixels are extracted
+    float bloomIntensity    = 0.5f;
+    float blurScale         = 1.0f;
+    // Tone mapping
+    float exposure          = 1.0f;
+    float gamma             = 2.2f;
+    // Shadows
+    bool shadowsEnabled     = true;
+    float shadowBias        = 0.001f;
+    // Lights
+    bool animateLights      = true;
+    float ambientIntensity  = 0.03f;
+    float dirLightIntensity = 2.0f;
+    Vec3 dirLightColor      = {1.0f, 0.95f, 0.8f};
+    float pl1Intensity      = 3.0f;
+    Vec3 pl1Color           = {1.0f, 0.3f, 0.1f};
+    float pl2Intensity      = 3.0f;
+    Vec3 pl2Color           = {0.1f, 0.3f, 1.0f};
+};
+
 struct Light {
     Vec4 position;  // w = 0 for directional, 1 for point
     Vec4 color;     // w = intensity
@@ -179,10 +206,8 @@ struct Light {
 };
 
 struct SceneUBO {
-    Vec3 viewPos;
-    float time;
-    Vec3 ambientColor;
-    float shadowBias;
+    Vec4 viewPos;         // xyz = position, w = time
+    Vec4 ambientColor;    // xyz = color, w = shadowBias
     Vec4 objectColor;
 };
 
@@ -333,6 +358,7 @@ public:
         initWindow();
         initRHI();
         createResources();
+        initImGui();
         mainLoop();
         cleanup();
     }
@@ -399,7 +425,10 @@ private:
     uint32_t m_currentFrame = 0;
     bool m_framebufferResized = false;
     float m_time = 0.0f;
-    
+
+    DebugSettings m_settings;
+    VkDescriptorPool m_imguiDescriptorPool = VK_NULL_HANDLE;
+
     void initWindow() {
         glfwInit();
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
@@ -434,13 +463,21 @@ private:
     }
     
     void createResources() {
+        std::cout << "[Init] Creating geometry..." << std::endl;
         createGeometry();
+        std::cout << "[Init] Creating shadow resources..." << std::endl;
         createShadowResources();
+        std::cout << "[Init] Creating lighting resources..." << std::endl;
         createLightingResources();
+        std::cout << "[Init] Creating blur resources..." << std::endl;
         createBlurResources();
+        std::cout << "[Init] Creating composite resources..." << std::endl;
         createCompositeResources();
+        std::cout << "[Init] Creating uniform buffers..." << std::endl;
         createUniformBuffers();
+        std::cout << "[Init] Creating sync objects..." << std::endl;
         createSyncObjects();
+        std::cout << "[Init] All resources created successfully." << std::endl;
     }
     
     void createGeometry() {
@@ -520,7 +557,7 @@ private:
         rhi::RenderPassDesc rpDesc;
         rpDesc.debugName = "ShadowRenderPass";
         
-        // Depth attachment
+        // Depth attachment — stored and sampled later as a shadow map
         rhi::AttachmentDesc depthAttachment;
         depthAttachment.format = rhi::Format::D32_FLOAT;
         depthAttachment.samples = 1;
@@ -528,6 +565,7 @@ private:
         depthAttachment.storeOp = rhi::AttachmentStoreOp::Store;
         depthAttachment.stencilLoadOp = rhi::AttachmentLoadOp::DontCare;
         depthAttachment.stencilStoreOp = rhi::AttachmentStoreOp::DontCare;
+        depthAttachment.isSampled = true;  // will be sampled as a shadow map
         rpDesc.attachments.push_back(depthAttachment);
         
         // Subpass with only depth attachment
@@ -606,6 +644,7 @@ private:
         colorAttachment0.samples = 1;
         colorAttachment0.loadOp = rhi::AttachmentLoadOp::Clear;
         colorAttachment0.storeOp = rhi::AttachmentStoreOp::Store;
+        colorAttachment0.isSampled = true;  // sampled in composite pass
         rpDesc.attachments.push_back(colorAttachment0);
         
         // Color attachment 1 (Bright)
@@ -614,6 +653,7 @@ private:
         colorAttachment1.samples = 1;
         colorAttachment1.loadOp = rhi::AttachmentLoadOp::Clear;
         colorAttachment1.storeOp = rhi::AttachmentStoreOp::Store;
+        colorAttachment1.isSampled = true;  // sampled in blur pass
         rpDesc.attachments.push_back(colorAttachment1);
         
         // Depth attachment
@@ -646,6 +686,9 @@ private:
         pipeDesc.depthStencil.depthTestEnable = true;
         pipeDesc.depthStencil.depthWriteEnable = true;
         pipeDesc.rasterization.cullMode = rhi::CullMode::Back;
+        // Two color blend attachments to match the render pass (HDR + bright/bloom extraction)
+        rhi::ColorBlendAttachment blendNoBlend{};
+        pipeDesc.colorBlend.attachments = {blendNoBlend, blendNoBlend};
         pipeDesc.debugName = "LightingPipeline";
         m_lightingPipeline = m_device->createPipeline(pipeDesc);
         
@@ -700,6 +743,7 @@ private:
         colorAttachment.samples = 1;
         colorAttachment.loadOp = rhi::AttachmentLoadOp::DontCare;
         colorAttachment.storeOp = rhi::AttachmentStoreOp::Store;
+        colorAttachment.isSampled = true;  // sampled by next blur pass or composite
         rpDesc.attachments.push_back(colorAttachment);
         
         rhi::SubpassDesc subpass;
@@ -747,6 +791,8 @@ private:
         colorAttachment.samples = 1;
         colorAttachment.loadOp = rhi::AttachmentLoadOp::DontCare;
         colorAttachment.storeOp = rhi::AttachmentStoreOp::Store;
+        colorAttachment.isPresent = true;   // this IS the swapchain surface
+        colorAttachment.isSampled = false;
         rpDesc.attachments.push_back(colorAttachment);
         
         rhi::SubpassDesc subpass;
@@ -795,11 +841,10 @@ private:
         
         // Scene UBO
         SceneUBO scene;
-        scene.viewPos = cameraPos;
-        scene.time = m_time;
-        scene.ambientColor = {0.03f, 0.03f, 0.05f};
-        scene.shadowBias = 0.001f;
-        scene.objectColor = {1.0f, 1.0f, 1.0f, 1.0f};
+        scene.viewPos = {cameraPos.x, cameraPos.y, cameraPos.z, m_time};
+        float amb = m_settings.ambientIntensity;
+        scene.ambientColor = {amb, amb, amb * 1.67f, m_settings.shadowBias};
+        scene.objectColor = {1.0f, 1.0f, 1.0f, m_settings.bloomThreshold};
         
         void* sceneData = m_sceneUBO->map();
         memcpy(sceneData, &scene, sizeof(SceneUBO));
@@ -808,32 +853,34 @@ private:
         // Light UBO
         LightUBO lights;
         lights.numLights = 3;
-        
+
+        float lightTime = m_settings.animateLights ? m_time : 0.0f;
+
         // Directional light (sun) - casts shadows
         lights.lights[0].position = {-1.0f, -1.0f, -1.0f, 0.0f};
-        lights.lights[0].color = {1.0f, 0.95f, 0.8f, 2.0f};
+        lights.lights[0].color = {m_settings.dirLightColor.x, m_settings.dirLightColor.y, m_settings.dirLightColor.z, m_settings.dirLightIntensity};
         lights.lights[0].params = {0.0f, 0.0f, 0.0f, 0.0f};
         
         // Orbiting point light 1 (red)
-        float angle1 = m_time * 2.0f;
+        float angle1 = lightTime * 2.0f;
         lights.lights[1].position = {
             std::cos(angle1) * 3.0f, 
-            1.0f + std::sin(m_time) * 0.5f, 
+            1.0f + std::sin(lightTime) * 0.5f, 
             std::sin(angle1) * 3.0f, 
             1.0f
         };
-        lights.lights[1].color = {1.0f, 0.3f, 0.1f, 3.0f};
+        lights.lights[1].color = {m_settings.pl1Color.x, m_settings.pl1Color.y, m_settings.pl1Color.z, m_settings.pl1Intensity};
         lights.lights[1].params = {5.0f, 0.0f, 0.0f, 0.0f};
         
         // Orbiting point light 2 (blue)
-        float angle2 = m_time * 1.5f + 3.14159f;
+        float angle2 = lightTime * 1.5f + 3.14159f;
         lights.lights[2].position = {
             std::cos(angle2) * 2.5f, 
-            0.8f + std::cos(m_time * 1.2f) * 0.3f, 
+            0.8f + std::cos(lightTime * 1.2f) * 0.3f, 
             std::sin(angle2) * 2.5f, 
             1.0f
         };
-        lights.lights[2].color = {0.1f, 0.3f, 1.0f, 3.0f};
+        lights.lights[2].color = {m_settings.pl2Color.x, m_settings.pl2Color.y, m_settings.pl2Color.z, m_settings.pl2Intensity};
         lights.lights[2].params = {4.0f, 0.0f, 0.0f, 0.0f};
         
         void* lightData = m_lightUBO->map();
@@ -919,6 +966,12 @@ private:
     }
     
     void recordCommandBuffer(rhi::CommandBuffer* cmd, uint32_t imageIndex) {
+        static uint32_t s_frameCount = 0;
+        bool logThisFrame = (s_frameCount == 0); // only log the first frame in detail
+        ++s_frameCount;
+
+        if (logThisFrame) std::cout << "[Frame 0] Recording command buffer, imageIndex=" << imageIndex << std::endl;
+
         cmd->begin();
         
         auto extent = m_swapchain->getExtent();
@@ -936,20 +989,23 @@ private:
         // ========================================
         // Pass 1: Shadow Map
         // ========================================
+        if (logThisFrame) std::cout << "[Frame 0] Pass 1: Shadow Map" << std::endl;
         rhi::ClearDepthStencilValue depthClear{1.0f, 0};
         cmd->beginRenderPass(m_shadowRenderPass.get(), {m_shadowMap.get()}, nullptr,
                             {}, &depthClear);
-        cmd->setViewport(0, 0, static_cast<float>(SHADOW_MAP_SIZE), static_cast<float>(SHADOW_MAP_SIZE), 0.0f, 1.0f);
-        cmd->setScissor(0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-        cmd->bindPipeline(m_shadowPipeline.get());
-        
-        drawScene(cmd, view, proj, lightSpace, true);
-        
+        if (m_settings.shadowsEnabled) {
+            cmd->setViewport(0, 0, static_cast<float>(SHADOW_MAP_SIZE), static_cast<float>(SHADOW_MAP_SIZE), 0.0f, 1.0f);
+            cmd->setScissor(0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+            cmd->bindPipeline(m_shadowPipeline.get());
+            drawScene(cmd, view, proj, lightSpace, true);
+        }
         cmd->endRenderPass();
+        if (logThisFrame) std::cout << "[Frame 0] Pass 1: done" << std::endl;
         
         // ========================================
         // Pass 2: Lighting (HDR)
         // ========================================
+        if (logThisFrame) std::cout << "[Frame 0] Pass 2: Lighting (HDR)" << std::endl;
         std::vector<rhi::Texture*> lightingAttachments = {m_hdrColorBuffer.get(), m_brightBuffer.get()};
         std::vector<rhi::ClearColorValue> lightingClearColors = {{0.02f, 0.02f, 0.03f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}};
         cmd->beginRenderPass(m_lightingRenderPass.get(), lightingAttachments, m_depthBuffer.get(),
@@ -966,46 +1022,51 @@ private:
         drawScene(cmd, view, proj, lightSpace, false);
         
         cmd->endRenderPass();
+        if (logThisFrame) std::cout << "[Frame 0] Pass 2: done" << std::endl;
         
         // ========================================
-        // Pass 3: Blur (Horizontal)
+        // Pass 3 & 4: Blur (only when bloom is enabled)
         // ========================================
-        cmd->beginRenderPass(m_blurRenderPass.get(), {m_blurBufferA.get()}, nullptr,
-                            {}, nullptr);
-        cmd->setViewport(0, 0, static_cast<float>(extent.width / 2), static_cast<float>(extent.height / 2), 0.0f, 1.0f);
-        cmd->setScissor(0, 0, extent.width / 2, extent.height / 2);
-        cmd->bindPipeline(m_blurPipeline.get());
-        cmd->bindTexture(0, 0, m_brightBuffer.get(), m_linearSampler.get());
-        
-        BlurPushConstants blurPC;
-        blurPC.directionX = 1.0f;
-        blurPC.directionY = 0.0f;
-        blurPC.blurScale = 1.0f;
-        cmd->pushConstants(rhi::ShaderStage::Fragment, 0, sizeof(blurPC), &blurPC);
-        
-        cmd->draw(3, 1, 0, 0);
-        cmd->endRenderPass();
-        
-        // ========================================
-        // Pass 4: Blur (Vertical)
-        // ========================================
-        cmd->beginRenderPass(m_blurRenderPass.get(), {m_blurBufferB.get()}, nullptr,
-                            {}, nullptr);
-        cmd->setViewport(0, 0, static_cast<float>(extent.width / 2), static_cast<float>(extent.height / 2), 0.0f, 1.0f);
-        cmd->setScissor(0, 0, extent.width / 2, extent.height / 2);
-        cmd->bindPipeline(m_blurPipeline.get());
-        cmd->bindTexture(0, 0, m_blurBufferA.get(), m_linearSampler.get());
-        
-        blurPC.directionX = 0.0f;
-        blurPC.directionY = 1.0f;
-        cmd->pushConstants(rhi::ShaderStage::Fragment, 0, sizeof(blurPC), &blurPC);
-        
-        cmd->draw(3, 1, 0, 0);
-        cmd->endRenderPass();
+        if (m_settings.bloomEnabled) {
+            if (logThisFrame) std::cout << "[Frame 0] Pass 3: Blur (Horizontal)" << std::endl;
+            cmd->beginRenderPass(m_blurRenderPass.get(), {m_blurBufferA.get()}, nullptr,
+                                {}, nullptr);
+            cmd->setViewport(0, 0, static_cast<float>(extent.width / 2), static_cast<float>(extent.height / 2), 0.0f, 1.0f);
+            cmd->setScissor(0, 0, extent.width / 2, extent.height / 2);
+            cmd->bindPipeline(m_blurPipeline.get());
+            cmd->bindTexture(0, 0, m_brightBuffer.get(), m_linearSampler.get());
+
+            BlurPushConstants blurPC;
+            blurPC.directionX = 1.0f;
+            blurPC.directionY = 0.0f;
+            blurPC.blurScale = m_settings.blurScale;
+            cmd->pushConstants(rhi::ShaderStage::Fragment, 0, sizeof(blurPC), &blurPC);
+
+            cmd->draw(3, 1, 0, 0);
+            cmd->endRenderPass();
+            if (logThisFrame) std::cout << "[Frame 0] Pass 3: done" << std::endl;
+
+            if (logThisFrame) std::cout << "[Frame 0] Pass 4: Blur (Vertical)" << std::endl;
+            cmd->beginRenderPass(m_blurRenderPass.get(), {m_blurBufferB.get()}, nullptr,
+                                {}, nullptr);
+            cmd->setViewport(0, 0, static_cast<float>(extent.width / 2), static_cast<float>(extent.height / 2), 0.0f, 1.0f);
+            cmd->setScissor(0, 0, extent.width / 2, extent.height / 2);
+            cmd->bindPipeline(m_blurPipeline.get());
+            cmd->bindTexture(0, 0, m_blurBufferA.get(), m_linearSampler.get());
+
+            blurPC.directionX = 0.0f;
+            blurPC.directionY = 1.0f;
+            cmd->pushConstants(rhi::ShaderStage::Fragment, 0, sizeof(blurPC), &blurPC);
+
+            cmd->draw(3, 1, 0, 0);
+            cmd->endRenderPass();
+            if (logThisFrame) std::cout << "[Frame 0] Pass 4: done" << std::endl;
+        }
         
         // ========================================
         // Pass 5: Composite to swapchain
         // ========================================
+        if (logThisFrame) std::cout << "[Frame 0] Pass 5: Composite to swapchain" << std::endl;
         cmd->beginRenderPass(m_compositeRenderPass.get(), 
                             {m_swapchain->getTexture(imageIndex)}, nullptr,
                             {}, nullptr);
@@ -1013,20 +1074,122 @@ private:
         cmd->setScissor(0, 0, extent.width, extent.height);
         cmd->bindPipeline(m_compositePipeline.get());
         cmd->bindTexture(0, 0, m_hdrColorBuffer.get(), m_linearSampler.get());
-        cmd->bindTexture(0, 3, m_blurBufferB.get(), m_linearSampler.get());
+        cmd->bindTexture(0, 1, m_blurBufferB.get(), m_linearSampler.get());
         
         CompositePushConstants compPC;
-        compPC.bloomIntensity = 0.5f;
-        compPC.exposure = 1.0f;
-        compPC.gamma = 2.2f;
+        compPC.bloomIntensity = m_settings.bloomEnabled ? m_settings.bloomIntensity : 0.0f;
+        compPC.exposure = m_settings.exposure;
+        compPC.gamma = m_settings.gamma;
         cmd->pushConstants(rhi::ShaderStage::Fragment, 0, sizeof(compPC), &compPC);
         
         cmd->draw(3, 1, 0, 0);
+
+        // Render ImGui on top of the swapchain image (still inside composite render pass)
+        ImGui_ImplVulkan_RenderDrawData(
+            ImGui::GetDrawData(),
+            static_cast<rhi::vulkan::VulkanCommandBuffer*>(cmd)->getHandle()
+        );
+
         cmd->endRenderPass();
+        if (logThisFrame) std::cout << "[Frame 0] Pass 5: done" << std::endl;
         
         cmd->end();
+        if (logThisFrame) std::cout << "[Frame 0] Command buffer recorded successfully" << std::endl;
     }
     
+    void initImGui() {
+        auto* vkDev = static_cast<rhi::vulkan::VulkanDevice*>(m_device.get());
+        auto* vkRP  = static_cast<rhi::vulkan::VulkanRenderPass*>(m_compositeRenderPass.get());
+
+        VkDescriptorPoolSize poolSize{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, IMGUI_IMPL_VULKAN_MINIMUM_IMAGE_SAMPLER_POOL_SIZE };
+        VkDescriptorPoolCreateInfo poolInfo{};
+        poolInfo.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        poolInfo.flags         = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+        poolInfo.maxSets       = IMGUI_IMPL_VULKAN_MINIMUM_IMAGE_SAMPLER_POOL_SIZE;
+        poolInfo.poolSizeCount = 1;
+        poolInfo.pPoolSizes    = &poolSize;
+        vkCreateDescriptorPool(vkDev->getDevice(), &poolInfo, nullptr, &m_imguiDescriptorPool);
+
+        IMGUI_CHECKVERSION();
+        ImGui::CreateContext();
+        ImGui::StyleColorsDark();
+
+        ImGui_ImplGlfw_InitForVulkan(m_window, true);
+
+        ImGui_ImplVulkan_InitInfo initInfo{};
+        initInfo.ApiVersion       = VK_API_VERSION_1_2;
+        initInfo.Instance         = vkDev->getInstance();
+        initInfo.PhysicalDevice   = vkDev->getPhysicalDevice();
+        initInfo.Device           = vkDev->getDevice();
+        initInfo.QueueFamily      = static_cast<uint32_t>(vkDev->getQueueFamilyIndices().graphics);
+        initInfo.Queue            = vkDev->getGraphicsQueue();
+        initInfo.DescriptorPool   = m_imguiDescriptorPool;
+        initInfo.MinImageCount    = 2;
+        initInfo.ImageCount       = m_swapchain->getImageCount();
+        initInfo.PipelineInfoMain.RenderPass = vkRP->getHandle();
+        ImGui_ImplVulkan_Init(&initInfo);
+    }
+
+    void cleanupImGui() {
+        auto* vkDev = static_cast<rhi::vulkan::VulkanDevice*>(m_device.get());
+        ImGui_ImplVulkan_Shutdown();
+        ImGui_ImplGlfw_Shutdown();
+        ImGui::DestroyContext();
+        vkDestroyDescriptorPool(vkDev->getDevice(), m_imguiDescriptorPool, nullptr);
+        m_imguiDescriptorPool = VK_NULL_HANDLE;
+    }
+
+    void buildImGuiWindow() {
+        ImGui_ImplVulkan_NewFrame();
+        ImGui_ImplGlfw_NewFrame();
+        ImGui::NewFrame();
+
+        ImGui::SetNextWindowPos({10.0f, 10.0f}, ImGuiCond_Once);
+        ImGui::SetNextWindowSize({310.0f, 0.0f}, ImGuiCond_Once);
+        ImGui::Begin("Advanced Lighting");
+
+        if (ImGui::CollapsingHeader("Bloom", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::Checkbox("Enable##bloom", &m_settings.bloomEnabled);
+            ImGui::BeginDisabled(!m_settings.bloomEnabled);
+            ImGui::SliderFloat("Threshold",        &m_settings.bloomThreshold,  0.0f, 2.0f);
+            ImGui::SliderFloat("Intensity##bloom", &m_settings.bloomIntensity,  0.0f, 2.0f);
+            ImGui::SliderFloat("Blur Scale",       &m_settings.blurScale,       0.1f, 4.0f);
+            ImGui::EndDisabled();
+        }
+
+        if (ImGui::CollapsingHeader("Tone Mapping", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::SliderFloat("Exposure", &m_settings.exposure, 0.1f, 5.0f);
+            ImGui::SliderFloat("Gamma",    &m_settings.gamma,    1.0f, 3.0f);
+        }
+
+        if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::Checkbox("Enable##shadows", &m_settings.shadowsEnabled);
+            ImGui::BeginDisabled(!m_settings.shadowsEnabled);
+            ImGui::SliderFloat("Bias", &m_settings.shadowBias, 0.0001f, 0.01f, "%.4f");
+            ImGui::EndDisabled();
+        }
+
+        if (ImGui::CollapsingHeader("Lights")) {
+            ImGui::Checkbox("Animate",  &m_settings.animateLights);
+            ImGui::SliderFloat("Ambient", &m_settings.ambientIntensity, 0.0f, 0.2f);
+            ImGui::Separator();
+            ImGui::Text("Directional Light");
+            ImGui::ColorEdit3("Color##dir",     &m_settings.dirLightColor.x);
+            ImGui::SliderFloat("Intensity##dir", &m_settings.dirLightIntensity, 0.0f, 10.0f);
+            ImGui::Separator();
+            ImGui::Text("Point Light 1");
+            ImGui::ColorEdit3("Color##pl1",     &m_settings.pl1Color.x);
+            ImGui::SliderFloat("Intensity##pl1", &m_settings.pl1Intensity, 0.0f, 10.0f);
+            ImGui::Separator();
+            ImGui::Text("Point Light 2");
+            ImGui::ColorEdit3("Color##pl2",     &m_settings.pl2Color.x);
+            ImGui::SliderFloat("Intensity##pl2", &m_settings.pl2Intensity, 0.0f, 10.0f);
+        }
+
+        ImGui::End();
+        ImGui::Render();
+    }
+
     void mainLoop() {
         auto lastTime = std::chrono::high_resolution_clock::now();
         
@@ -1038,6 +1201,7 @@ private:
             lastTime = currentTime;
             m_time += deltaTime;
             
+            buildImGuiWindow();
             drawFrame();
         }
         
@@ -1045,10 +1209,16 @@ private:
     }
     
     void drawFrame() {
+        static uint32_t s_drawFrameCount = 0;
+        bool logThisFrame = (s_drawFrameCount == 0);
+        ++s_drawFrameCount;
+
+        if (logThisFrame) std::cout << "[drawFrame] Waiting for fence, frame=" << m_currentFrame << std::endl;
         m_device->waitForFence(m_inFlightFences[m_currentFrame].get());
         
         int32_t imageIndex = m_swapchain->acquireNextImage(
             m_imageAvailableSemaphores[m_currentFrame].get());
+        if (logThisFrame) std::cout << "[drawFrame] acquireNextImage -> imageIndex=" << imageIndex << std::endl;
         
         if (imageIndex < 0 || m_swapchain->needsRecreation() || m_framebufferResized) {
             m_framebufferResized = false;
@@ -1066,10 +1236,13 @@ private:
         
         std::vector<rhi::Semaphore*> waitSems = {m_imageAvailableSemaphores[m_currentFrame].get()};
         std::vector<rhi::Semaphore*> signalSems = {m_renderFinishedSemaphores[m_currentFrame].get()};
+        if (logThisFrame) std::cout << "[drawFrame] Submitting command buffer..." << std::endl;
         m_device->submitCommandBuffer(cmd, m_inFlightFences[m_currentFrame].get(),
                                       waitSems, signalSems);
+        if (logThisFrame) std::cout << "[drawFrame] Submit OK, presenting..." << std::endl;
         
         bool presentResult = m_swapchain->present(m_renderFinishedSemaphores[m_currentFrame].get());
+        if (logThisFrame) std::cout << "[drawFrame] Present result=" << presentResult << std::endl;
         
         if (!presentResult || m_swapchain->needsRecreation()) {
             recreateSwapchain();
@@ -1128,7 +1301,9 @@ private:
     
     void cleanup() {
         m_device->waitIdle();
-        
+
+        cleanupImGui();
+
         // Resources are cleaned up by unique_ptr destructors
         
         glfwDestroyWindow(m_window);

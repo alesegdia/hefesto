@@ -37,6 +37,7 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
     createLogicalDevice();
     createAllocator();
     createCommandPool();
+    createDescriptorPool();
     queryCapabilities();
 }
 
@@ -45,6 +46,10 @@ VulkanDevice::~VulkanDevice() {
 
     if (m_commandPool != VK_NULL_HANDLE) {
         vkDestroyCommandPool(m_device, m_commandPool, nullptr);
+    }
+
+    if (m_descriptorPool != VK_NULL_HANDLE) {
+        vkDestroyDescriptorPool(m_device, m_descriptorPool, nullptr);
     }
 
     if (m_allocator != VK_NULL_HANDLE) {
@@ -165,6 +170,45 @@ void VulkanDevice::createCommandPool() {
     poolInfo.queueFamilyIndex = static_cast<uint32_t>(m_queueFamilyIndices.graphics);
 
     VK_CHECK(vkCreateCommandPool(m_device, &poolInfo, nullptr, &m_commandPool));
+}
+
+void VulkanDevice::createDescriptorPool() {
+    // Large pool to support immediate-mode descriptor binding in the command buffer
+    std::vector<VkDescriptorPoolSize> poolSizes = {
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,          512},
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,  512},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,          128},
+        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,           128},
+        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,           128},
+        {VK_DESCRIPTOR_TYPE_SAMPLER,                 128},
+    };
+
+    VkDescriptorPoolCreateInfo poolInfo = {};
+    poolInfo.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    poolInfo.flags         = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    poolInfo.maxSets       = 1024;
+    poolInfo.poolSizeCount = static_cast<uint32_t>(poolSizes.size());
+    poolInfo.pPoolSizes    = poolSizes.data();
+
+    VK_CHECK(vkCreateDescriptorPool(m_device, &poolInfo, nullptr, &m_descriptorPool));
+}
+
+VkDescriptorSet VulkanDevice::allocateDescriptorSet(VkDescriptorSetLayout layout) {
+    VkDescriptorSetAllocateInfo allocInfo = {};
+    allocInfo.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    allocInfo.descriptorPool     = m_descriptorPool;
+    allocInfo.descriptorSetCount = 1;
+    allocInfo.pSetLayouts        = &layout;
+
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    VK_CHECK(vkAllocateDescriptorSets(m_device, &allocInfo, &set));
+    return set;
+}
+
+void VulkanDevice::freeDescriptorSet(VkDescriptorSet set) {
+    if (set != VK_NULL_HANDLE) {
+        vkFreeDescriptorSets(m_device, m_descriptorPool, 1, &set);
+    }
 }
 
 void VulkanDevice::queryCapabilities() {

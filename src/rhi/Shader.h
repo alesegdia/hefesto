@@ -17,8 +17,9 @@ struct ShaderDesc {
 struct ShaderReflectionBinding {
     uint32_t set = 0;
     uint32_t binding = 0;
+    DescriptorType descriptorType = DescriptorType::UniformBuffer;
+    uint32_t count = 1;
     std::string name;
-    // Type info would go here
 };
 
 struct ShaderReflectionPushConstant {

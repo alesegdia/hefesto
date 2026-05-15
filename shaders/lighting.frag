@@ -12,10 +12,8 @@ layout(set = 0, binding = 0) uniform sampler2D shadowMap;
 
 // Scene uniforms
 layout(set = 0, binding = 1) uniform SceneUBO {
-    vec3 viewPos;
-    float time;
-    vec3 ambientColor;
-    float shadowBias;
+    vec4 viewPos;       // xyz = position, w = time
+    vec4 ambientColor;  // xyz = color, w = shadowBias
     vec4 objectColor;
 } scene;
 
@@ -51,7 +49,7 @@ float calculateShadow(vec4 fragPosLightSpace, vec3 normal, vec3 lightDir) {
     float currentDepth = projCoords.z;
     
     // Bias based on angle
-    float bias = max(0.005 * (1.0 - dot(normal, lightDir)), scene.shadowBias);
+    float bias = max(0.005 * (1.0 - dot(normal, lightDir)), scene.ambientColor.w);
     
     // PCF (Percentage Closer Filtering) for soft shadows
     float shadow = 0.0;
@@ -98,10 +96,10 @@ vec3 calculateLight(Light light, vec3 normal, vec3 fragPos, vec3 viewDir) {
 
 void main() {
     vec3 normal = normalize(fragNormal);
-    vec3 viewDir = normalize(scene.viewPos - fragWorldPos);
+    vec3 viewDir = normalize(scene.viewPos.xyz - fragWorldPos);
     
     // Ambient
-    vec3 ambient = scene.ambientColor * scene.objectColor.rgb;
+    vec3 ambient = scene.ambientColor.xyz * scene.objectColor.rgb;
     
     // Calculate all lights
     vec3 lighting_result = vec3(0.0);
@@ -126,11 +124,13 @@ void main() {
     
     outColor = vec4(result, 1.0);
     
-    // Extract bright areas for bloom
+    // Extract bright areas for bloom with a soft knee to avoid hard normal-dependent cutoff.
+    // threshold stored in objectColor.w; knee width is 10% of threshold.
+    float bloomThreshold = scene.objectColor.w;
     float brightness = dot(result, vec3(0.2126, 0.7152, 0.0722));
-    if (brightness > 1.0) {
-        outBrightColor = vec4(result, 1.0);
-    } else {
-        outBrightColor = vec4(0.0, 0.0, 0.0, 1.0);
-    }
+    float knee = bloomThreshold * 0.1;
+    float rq = clamp(brightness - bloomThreshold + knee, 0.0, 2.0 * knee);
+    rq = (rq * rq) / (4.0 * knee + 0.00001);
+    float weight = max(rq, brightness - bloomThreshold) / max(brightness, 0.00001);
+    outBrightColor = vec4(result * weight, 1.0);
 }

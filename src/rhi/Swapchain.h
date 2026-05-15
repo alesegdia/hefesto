@@ -34,6 +34,9 @@ public:
     virtual uint32_t getCurrentImageIndex() const = 0;
     virtual PresentMode getPresentMode() const = 0;
 
+    // Get swapchain texture by index
+    virtual Texture* getTexture(uint32_t index) const = 0;
+
     // Acquire next image for rendering
     // Returns the index of the acquired image, or -1 on failure
     virtual int32_t acquireNextImage(Semaphore* signalSemaphore = nullptr, Fence* signalFence = nullptr, uint64_t timeout = UINT64_MAX) = 0;

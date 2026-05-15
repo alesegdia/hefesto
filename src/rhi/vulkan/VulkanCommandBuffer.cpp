@@ -4,7 +4,9 @@
 #include "VulkanTexture.h"
 #include "VulkanPipeline.h"
 #include "VulkanRenderPass.h"
+#include "VulkanSampler.h"
 #include <stdexcept>
+#include <iostream>
 
 namespace rhi {
 namespace vulkan {
@@ -44,6 +46,15 @@ void VulkanCommandBuffer::reset() {
     m_currentPipeline = nullptr;
     m_currentRenderPass = nullptr;
     m_currentPipelineLayout = VK_NULL_HANDLE;
+
+    // Free descriptor sets allocated during the previous recording
+    for (VkDescriptorSet set : m_allocatedDescriptorSets) {
+        m_device.freeDescriptorSet(set);
+    }
+    m_allocatedDescriptorSets.clear();
+    m_pendingTextures.clear();
+    m_pendingBuffers.clear();
+    m_descriptorsDirty = false;
 }
 
 void VulkanCommandBuffer::beginRenderPass(RenderPass* renderPass,
@@ -82,6 +93,38 @@ void VulkanCommandBuffer::endRenderPass() {
     m_currentRenderPass = nullptr;
 }
 
+void VulkanCommandBuffer::beginRenderPass(RenderPass* renderPass,
+                                          const std::vector<Texture*>& colorAttachments,
+                                          Texture* depthAttachment,
+                                          const std::vector<ClearColorValue>& clearColors,
+                                          const ClearDepthStencilValue* depthStencil) {
+    auto* vkRenderPass = static_cast<VulkanRenderPass*>(renderPass);
+
+    std::vector<VulkanTexture*> attachments;
+    Extent2D extent = {1, 1};
+
+    for (auto* tex : colorAttachments) {
+        auto* vkTex = static_cast<VulkanTexture*>(tex);
+        attachments.push_back(vkTex);
+        auto ext = vkTex->getExtent();
+        extent.width = ext.width;
+        extent.height = ext.height;
+    }
+
+    if (depthAttachment) {
+        auto* vkDepth = static_cast<VulkanTexture*>(depthAttachment);
+        attachments.push_back(vkDepth);
+        if (colorAttachments.empty()) {
+            auto ext = vkDepth->getExtent();
+            extent.width = ext.width;
+            extent.height = ext.height;
+        }
+    }
+
+    vkRenderPass->createFramebuffer(attachments, extent);
+    beginRenderPass(renderPass, clearColors, depthStencil);
+}
+
 void VulkanCommandBuffer::nextSubpass() {
     vkCmdNextSubpass(m_commandBuffer, VK_SUBPASS_CONTENTS_INLINE);
 }
@@ -90,6 +133,13 @@ void VulkanCommandBuffer::bindPipeline(Pipeline* pipeline) {
     auto* vkPipeline = static_cast<VulkanPipeline*>(pipeline);
     m_currentPipeline = vkPipeline;
     m_currentPipelineLayout = vkPipeline->getLayout();
+
+    // Clear stale bindings from the previous pipeline — each pipeline has its
+    // own descriptor set layout so writing to bindings that don't exist in the
+    // new layout causes device-lost.
+    m_pendingTextures.clear();
+    m_pendingBuffers.clear();
+    m_descriptorsDirty = false;
 
     VkPipelineBindPoint bindPoint = vkPipeline->isCompute() ? 
         VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS;
@@ -145,12 +195,14 @@ void VulkanCommandBuffer::setStencilReference(uint32_t reference) {
 
 void VulkanCommandBuffer::draw(uint32_t vertexCount, uint32_t instanceCount,
                                uint32_t firstVertex, uint32_t firstInstance) {
+    flushDescriptors();
     vkCmdDraw(m_commandBuffer, vertexCount, instanceCount, firstVertex, firstInstance);
 }
 
 void VulkanCommandBuffer::drawIndexed(uint32_t indexCount, uint32_t instanceCount,
                                       uint32_t firstIndex, int32_t vertexOffset,
                                       uint32_t firstInstance) {
+    flushDescriptors();
     vkCmdDrawIndexed(m_commandBuffer, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
 }
 
@@ -310,6 +362,107 @@ void VulkanCommandBuffer::pushConstants(ShaderStage stages, uint32_t offset,
         vkCmdPushConstants(m_commandBuffer, m_currentPipelineLayout,
                           toVkShaderStage(stages), offset, size, data);
     }
+}
+
+void VulkanCommandBuffer::bindTexture(uint32_t set, uint32_t binding, Texture* texture, Sampler* sampler) {
+    auto* vkTex     = static_cast<VulkanTexture*>(texture);
+    auto* vkSampler = static_cast<VulkanSampler*>(sampler);
+    (void)set; // currently only set 0 supported
+
+    PendingTextureBind pb;
+    pb.view    = vkTex->getImageView();
+    pb.sampler = vkSampler->getHandle();
+    m_pendingTextures[binding] = pb;
+    m_descriptorsDirty = true;
+}
+
+void VulkanCommandBuffer::bindUniformBuffer(uint32_t set, uint32_t binding, Buffer* buffer) {
+    auto* vkBuf = static_cast<VulkanBuffer*>(buffer);
+    (void)set; // currently only set 0 supported
+
+    PendingBufferBind pb;
+    pb.buffer = vkBuf->getHandle();
+    pb.offset = 0;
+    pb.range  = VK_WHOLE_SIZE;
+    m_pendingBuffers[binding] = pb;
+    m_descriptorsDirty = true;
+}
+
+void VulkanCommandBuffer::flushDescriptors() {
+    if (!m_descriptorsDirty || !m_currentPipeline) return;
+    if (m_pendingTextures.empty() && m_pendingBuffers.empty()) return;
+
+    VkDescriptorSetLayout layout = m_currentPipeline->getDescriptorSetLayout();
+    if (layout == VK_NULL_HANDLE) {
+        std::cerr << "[flushDescriptors] ERROR: descriptor set layout is VK_NULL_HANDLE" << std::endl;
+        return;
+    }
+
+    VkDescriptorSet descriptorSet = m_device.allocateDescriptorSet(layout);
+    if (descriptorSet == VK_NULL_HANDLE) {
+        std::cerr << "[flushDescriptors] ERROR: failed to allocate descriptor set" << std::endl;
+        return;
+    }
+    m_allocatedDescriptorSets.push_back(descriptorSet);
+
+    std::cout << "[flushDescriptors] Updating descriptor set: "
+              << m_pendingTextures.size() << " texture(s), "
+              << m_pendingBuffers.size() << " buffer(s)" << std::endl;
+
+    std::vector<VkWriteDescriptorSet> writes;
+    std::vector<VkDescriptorImageInfo>  imageInfos;
+    std::vector<VkDescriptorBufferInfo> bufferInfos;
+
+    imageInfos.reserve(m_pendingTextures.size());
+    bufferInfos.reserve(m_pendingBuffers.size());
+
+    for (const auto& [binding, tb] : m_pendingTextures) {
+        if (tb.view == VK_NULL_HANDLE || tb.sampler == VK_NULL_HANDLE) {
+            std::cerr << "[flushDescriptors]   WARN: texture binding=" << binding
+                      << " has null view or sampler" << std::endl;
+        }
+        std::cout << "[flushDescriptors]   texture binding=" << binding << std::endl;
+        imageInfos.push_back({tb.sampler, tb.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
+
+        VkWriteDescriptorSet write = {};
+        write.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet          = descriptorSet;
+        write.dstBinding      = binding;
+        write.dstArrayElement = 0;
+        write.descriptorCount = 1;
+        write.descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo      = &imageInfos.back();
+        writes.push_back(write);
+    }
+
+    for (const auto& [binding, bb] : m_pendingBuffers) {
+        if (bb.buffer == VK_NULL_HANDLE) {
+            std::cerr << "[flushDescriptors]   WARN: buffer binding=" << binding << " is null" << std::endl;
+        }
+        std::cout << "[flushDescriptors]   buffer binding=" << binding << std::endl;
+        bufferInfos.push_back({bb.buffer, bb.offset, bb.range});
+
+        VkWriteDescriptorSet write = {};
+        write.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet          = descriptorSet;
+        write.dstBinding      = binding;
+        write.dstArrayElement = 0;
+        write.descriptorCount = 1;
+        write.descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        write.pBufferInfo     = &bufferInfos.back();
+        writes.push_back(write);
+    }
+
+    if (!writes.empty()) {
+        vkUpdateDescriptorSets(m_device.getDevice(),
+                               static_cast<uint32_t>(writes.size()), writes.data(),
+                               0, nullptr);
+    }
+
+    vkCmdBindDescriptorSets(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                            m_currentPipelineLayout, 0, 1, &descriptorSet, 0, nullptr);
+
+    m_descriptorsDirty = false;
 }
 
 void VulkanCommandBuffer::beginDebugLabel(const char* name, float r, float g, float b, float a) {

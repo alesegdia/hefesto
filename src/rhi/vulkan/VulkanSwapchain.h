@@ -26,6 +26,8 @@ public:
     uint32_t getCurrentImageIndex() const override { return m_currentImageIndex; }
     PresentMode getPresentMode() const override { return m_presentMode; }
 
+    Texture* getTexture(uint32_t index) const override;
+
     int32_t acquireNextImage(Semaphore* signalSemaphore = nullptr, 
                              Fence* signalFence = nullptr, 
                              uint64_t timeout = UINT64_MAX) override;

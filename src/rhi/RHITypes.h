@@ -191,6 +191,15 @@ enum class SamplerAddressMode {
     ClampToBorder
 };
 
+enum class DescriptorType {
+    UniformBuffer,
+    StorageBuffer,
+    CombinedImageSampler,
+    SampledImage,
+    StorageImage,
+    Sampler
+};
+
 // Structs
 struct Extent2D {
     uint32_t width = 0;

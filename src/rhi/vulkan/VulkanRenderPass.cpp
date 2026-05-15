@@ -2,6 +2,7 @@
 #include "VulkanDevice.h"
 #include "VulkanTexture.h"
 #include <stdexcept>
+#include <iostream>
 
 namespace rhi {
 namespace vulkan {
@@ -10,10 +11,16 @@ VulkanRenderPass::VulkanRenderPass(VulkanDevice& device, const RenderPassDesc& d
     : m_device(device)
     , m_attachmentCount(static_cast<uint32_t>(desc.attachments.size()))
     , m_subpassCount(static_cast<uint32_t>(desc.subpasses.size())) {
-    
+
+    std::cout << "[RenderPass] Creating '"
+              << (desc.debugName ? desc.debugName : "unnamed")
+              << "' with " << desc.attachments.size() << " attachment(s)"
+              << std::endl;
+
     // Convert attachments
     std::vector<VkAttachmentDescription> attachments;
-    for (const auto& att : desc.attachments) {
+    for (size_t idx = 0; idx < desc.attachments.size(); ++idx) {
+        const auto& att = desc.attachments[idx];
         VkAttachmentDescription attachment = {};
         attachment.format = toVkFormat(att.format);
         attachment.samples = static_cast<VkSampleCountFlagBits>(att.samples);
@@ -22,15 +29,38 @@ VulkanRenderPass::VulkanRenderPass(VulkanDevice& device, const RenderPassDesc& d
         attachment.stencilLoadOp = toVkAttachmentLoadOp(att.stencilLoadOp);
         attachment.stencilStoreOp = toVkAttachmentStoreOp(att.stencilStoreOp);
         attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        
-        // Determine final layout based on format
-        if (att.format == Format::D16_UNORM || att.format == Format::D24_UNORM_S8_UINT ||
-            att.format == Format::D32_FLOAT || att.format == Format::D32_FLOAT_S8_UINT) {
-            attachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        } else {
+
+        bool isDepth = (att.format == Format::D16_UNORM ||
+                        att.format == Format::D24_UNORM_S8_UINT ||
+                        att.format == Format::D32_FLOAT ||
+                        att.format == Format::D32_FLOAT_S8_UINT);
+
+        if (isDepth) {
+            // Depth attachments that are stored and sampled later (shadow map)
+            // should end in SHADER_READ_ONLY_OPTIMAL so they can be read without a barrier.
+            // Depth attachments that are transient (DontCare store) stay as attachment layout.
+            if (att.storeOp == AttachmentStoreOp::Store && att.isSampled) {
+                attachment.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            } else {
+                attachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            }
+        } else if (att.isPresent) {
             attachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        } else if (att.isSampled) {
+            // Intermediate render target → transition to shader-readable at the end of the pass
+            attachment.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        } else {
+            attachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         }
-        
+
+        const char* layoutName =
+            (attachment.finalLayout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)              ? "PRESENT_SRC_KHR" :
+            (attachment.finalLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)     ? "SHADER_READ_ONLY_OPTIMAL" :
+            (attachment.finalLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)     ? "COLOR_ATTACHMENT_OPTIMAL" :
+            (attachment.finalLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL) ? "DEPTH_STENCIL_ATTACHMENT_OPTIMAL" : "other";
+        std::cout << "[RenderPass]   attachment[" << idx << "]: format=" << attachment.format
+                  << " finalLayout=" << layoutName << std::endl;
+
         attachments.push_back(attachment);
     }
 

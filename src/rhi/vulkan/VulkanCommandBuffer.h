@@ -2,6 +2,8 @@
 
 #include "../CommandBuffer.h"
 #include "VulkanTypes.h"
+#include <unordered_map>
+#include <vector>
 
 namespace rhi {
 namespace vulkan {
@@ -25,6 +27,11 @@ public:
     // Render pass
     void beginRenderPass(RenderPass* renderPass, 
                         const std::vector<ClearColorValue>& clearColors = {}, 
+                        const ClearDepthStencilValue* depthStencil = nullptr) override;
+    void beginRenderPass(RenderPass* renderPass,
+                        const std::vector<Texture*>& colorAttachments,
+                        Texture* depthAttachment,
+                        const std::vector<ClearColorValue>& clearColors = {},
                         const ClearDepthStencilValue* depthStencil = nullptr) override;
     void endRenderPass() override;
     void nextSubpass() override;
@@ -81,6 +88,10 @@ public:
     void pushConstants(ShaderStage stages, uint32_t offset, 
                        uint32_t size, const void* data) override;
 
+    // Descriptor binding
+    void bindTexture(uint32_t set, uint32_t binding, Texture* texture, Sampler* sampler) override;
+    void bindUniformBuffer(uint32_t set, uint32_t binding, Buffer* buffer) override;
+
     // Debug markers
     void beginDebugLabel(const char* name, float r = 1.0f, float g = 1.0f, 
                          float b = 1.0f, float a = 1.0f) override;
@@ -97,6 +108,12 @@ public:
                                uint32_t mipLevels = 1, uint32_t arrayLayers = 1);
 
 private:
+    // Pending descriptor binding state
+    struct PendingTextureBind  { VkImageView view; VkSampler sampler; };
+    struct PendingBufferBind   { VkBuffer buffer; VkDeviceSize offset; VkDeviceSize range; };
+
+    void flushDescriptors();
+
     VulkanDevice& m_device;
     VkCommandBuffer m_commandBuffer = VK_NULL_HANDLE;
     
@@ -104,6 +121,14 @@ private:
     VulkanPipeline* m_currentPipeline = nullptr;
     VulkanRenderPass* m_currentRenderPass = nullptr;
     VkPipelineLayout m_currentPipelineLayout = VK_NULL_HANDLE;
+
+    // Pending descriptor bindings: binding index -> resource
+    std::unordered_map<uint32_t, PendingTextureBind> m_pendingTextures;
+    std::unordered_map<uint32_t, PendingBufferBind>  m_pendingBuffers;
+    bool m_descriptorsDirty = false;
+
+    // Descriptor sets allocated this recording; freed on reset()
+    std::vector<VkDescriptorSet> m_allocatedDescriptorSets;
 };
 
 } // namespace vulkan

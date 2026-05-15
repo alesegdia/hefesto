@@ -23,6 +23,10 @@ struct AttachmentDesc {
     AttachmentStoreOp storeOp = AttachmentStoreOp::Store;
     AttachmentLoadOp stencilLoadOp = AttachmentLoadOp::DontCare;
     AttachmentStoreOp stencilStoreOp = AttachmentStoreOp::DontCare;
+    // Hint to the backend: set finalLayout = PRESENT_SRC_KHR (for swapchain images)
+    // or SHADER_READ_ONLY_OPTIMAL (for intermediate render targets that will be sampled)
+    bool isPresent = false;  // true only for the final swapchain attachment
+    bool isSampled = true;   // true for intermediate textures sampled in later passes
 };
 
 struct AttachmentReference {
