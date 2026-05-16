@@ -49,6 +49,15 @@ struct Vertex {
 };
 
 // ============================================================================
+// Grid vertex layout (position + flat colour, no normal/uv needed)
+// ============================================================================
+
+struct GridVertex {
+    Vec3 position;
+    Vec3 color;
+};
+
+// ============================================================================
 // Push constants & UBOs
 // ============================================================================
 
@@ -77,6 +86,10 @@ struct CompositePushConstants {
     float exposure;
     float gamma;
     float pad;
+};
+
+struct GridPushConstants {
+    Mat4 viewProj;
 };
 
 struct SceneUBO {
@@ -112,6 +125,7 @@ struct DebugSettings {
     float shadowBias        = 0.001f;
     bool  animateObjects     = false;
     bool  animateLights     = true;
+    bool  showGrid          = true;
     float ambientIntensity  = 0.03f;
     float dirLightIntensity = 2.0f;
     Vec3  dirLightColor     = {1.0f, 0.95f, 0.8f};
@@ -167,8 +181,8 @@ static void generatePlane(std::vector<Vertex>& verts, std::vector<uint32_t>& idx
     verts.push_back({{ h, 0, -h},{0,1,0},{1,0}});
     verts.push_back({{ h, 0,  h},{0,1,0},{1,1}});
     verts.push_back({{-h, 0,  h},{0,1,0},{0,1}});
-    idx.push_back(base); idx.push_back(base+1); idx.push_back(base+2);
-    idx.push_back(base+2); idx.push_back(base+3); idx.push_back(base);
+    idx.push_back(base); idx.push_back(base+2); idx.push_back(base+1);
+    idx.push_back(base); idx.push_back(base+3); idx.push_back(base+2);
 }
 
 static void generateSphere(std::vector<Vertex>& verts, std::vector<uint32_t>& idx,
@@ -190,6 +204,31 @@ static void generateSphere(std::vector<Vertex>& verts, std::vector<uint32_t>& id
             idx.push_back(i0); idx.push_back(i1); idx.push_back(i2);
             idx.push_back(i1); idx.push_back(i3); idx.push_back(i2);
         }
+    }
+}
+
+static void generateGrid(std::vector<GridVertex>& verts, int halfExt, float y) {
+    float lo = -(float)halfExt;
+    float hi =  (float)halfExt;
+    // Lines parallel to the X axis (sweep along Z)
+    for (int i = -halfExt; i <= halfExt; ++i) {
+        float z = (float)i;
+        Vec3 col;
+        if (i == 0)       col = {0.7f, 0.15f, 0.15f};  // X axis – red
+        else if (i % 5 == 0) col = {0.5f, 0.5f, 0.5f}; // major line
+        else              col = {0.25f, 0.25f, 0.25f};  // minor line
+        verts.push_back({{lo, y, z}, col});
+        verts.push_back({{hi, y, z}, col});
+    }
+    // Lines parallel to the Z axis (sweep along X)
+    for (int i = -halfExt; i <= halfExt; ++i) {
+        float x = (float)i;
+        Vec3 col;
+        if (i == 0)       col = {0.15f, 0.15f, 0.7f};  // Z axis – blue
+        else if (i % 5 == 0) col = {0.5f, 0.5f, 0.5f};
+        else              col = {0.25f, 0.25f, 0.25f};
+        verts.push_back({{x, y, lo}, col});
+        verts.push_back({{x, y, hi}, col});
     }
 }
 
@@ -266,6 +305,13 @@ private:
     std::unique_ptr<rhi::Pipeline>   m_compositePipeline;
     std::unique_ptr<rhi::Shader>     m_compositeVertShader;
     std::unique_ptr<rhi::Shader>     m_compositeFragShader;
+
+    // --- Grid ---
+    std::unique_ptr<rhi::Buffer>     m_gridVertexBuffer;
+    std::unique_ptr<rhi::Pipeline>   m_gridPipeline;
+    std::unique_ptr<rhi::Shader>     m_gridVertShader;
+    std::unique_ptr<rhi::Shader>     m_gridFragShader;
+    uint32_t                         m_gridVertexCount = 0;
 
     // --- Shared sampler ---
     std::unique_ptr<rhi::Sampler>    m_linearSampler;
@@ -348,6 +394,7 @@ private:
         std::cout << "[Init] Lighting\n";   createLightingResources();
         std::cout << "[Init] Blur\n";       createBlurResources();
         std::cout << "[Init] Composite\n";  createCompositeResources();
+        std::cout << "[Init] Grid\n";        createGridResources();
         std::cout << "[Init] UBOs\n";       createUniformBuffers();
         std::cout << "[Init] Sync\n";       createSyncObjects();
         std::cout << "[Init] Done\n";
@@ -650,6 +697,52 @@ private:
         m_compositePipeline = m_device->createPipeline(pd);
     }
 
+    // ========================================================================
+    //  Grid resources
+    // ========================================================================
+
+    void createGridResources() {
+        // Build geometry: 20x20 grid centred at origin on the XZ plane (y=0)
+        std::vector<GridVertex> verts;
+        generateGrid(verts, 10, 0.f);
+        m_gridVertexCount = static_cast<uint32_t>(verts.size());
+
+        rhi::BufferDesc vbd;
+        vbd.size        = verts.size() * sizeof(GridVertex);
+        vbd.usage       = rhi::BufferUsage::VertexBuffer;
+        vbd.memoryUsage = rhi::MemoryUsage::CpuToGpu;
+        vbd.debugName   = "GridVertexBuffer";
+        m_gridVertexBuffer = m_device->createBuffer(vbd);
+        m_gridVertexBuffer->uploadData(verts.data(), vbd.size);
+
+        auto vc = readFile("shaders/grid.vert.spv");
+        auto fc = readFile("shaders/grid.frag.spv");
+        rhi::ShaderDesc gvd; gvd.stage = rhi::ShaderStage::Vertex;
+        gvd.code = (const uint32_t*)vc.data(); gvd.codeSize = vc.size(); gvd.entryPoint = "main";
+        m_gridVertShader = m_device->createShader(gvd);
+        rhi::ShaderDesc gfd; gfd.stage = rhi::ShaderStage::Fragment;
+        gfd.code = (const uint32_t*)fc.data(); gfd.codeSize = fc.size(); gfd.entryPoint = "main";
+        m_gridFragShader = m_device->createShader(gfd);
+
+        rhi::PipelineDesc pd;
+        pd.vertexShader   = m_gridVertShader.get();
+        pd.fragmentShader = m_gridFragShader.get();
+        pd.renderPass     = m_lightingRenderPass.get();
+        pd.topology       = rhi::PrimitiveTopology::LineList;
+        pd.vertexBindings    = {{0, sizeof(GridVertex), false}};
+        pd.vertexAttributes  = {
+            {0, 0, rhi::Format::R32G32B32_FLOAT, offsetof(GridVertex, position)},
+            {1, 0, rhi::Format::R32G32B32_FLOAT, offsetof(GridVertex, color)},
+        };
+        pd.depthStencil.depthTestEnable  = true;
+        pd.depthStencil.depthWriteEnable = false;
+        pd.rasterization.cullMode = rhi::CullMode::None;
+        rhi::ColorBlendAttachment ba{};
+        pd.colorBlend.attachments = {ba, ba};
+        pd.debugName = "GridPipeline";
+        m_gridPipeline = m_device->createPipeline(pd);
+    }
+
     void createUniformBuffers() {
         rhi::BufferDesc bd;
         bd.usage = rhi::BufferUsage::UniformBuffer;
@@ -733,7 +826,7 @@ private:
         }.normalized();
     }
     Vec3 camRight() const {
-        return cross({0,1,0}, camForward()).normalized();
+        return cross(camForward(), {0,1,0}).normalized();
     }
 
     Mat4 buildView() const {
@@ -896,6 +989,19 @@ private:
         cmd->bindUniformBuffer(0,1,m_sceneUBO.get());
         cmd->bindUniformBuffer(0,2,m_lightUBO.get());
         drawSceneObjects(cmd, view, proj, ls, false);
+
+        // Grid overlay (drawn inside the same HDR lighting pass)
+        if (m_settings.showGrid) {
+            cmd->bindPipeline(m_gridPipeline.get());
+            cmd->bindVertexBuffer(m_gridVertexBuffer.get());
+            GridPushConstants gpc;
+            gpc.viewProj = multiply(proj, view);
+            cmd->pushConstants(rhi::ShaderStage::Vertex, 0, sizeof(gpc), &gpc);
+            cmd->draw(m_gridVertexCount, 1, 0, 0);
+            // Restore scene vertex/index buffers for anything drawn after
+            cmd->bindVertexBuffer(m_vertexBuffer.get());
+            cmd->bindIndexBuffer(m_indexBuffer.get(), rhi::IndexType::Uint32);
+        }
         cmd->endRenderPass();
 
         // Passes 3 & 4: Blur (ping-pong)
@@ -1014,6 +1120,9 @@ private:
             ImGui::TextDisabled("Shift: fast");
             ImGui::SliderFloat("Speed", &m_camSpeed, 0.5f, 50.f);
             ImGui::SliderFloat("Sensitivity", &m_mouseSens, 0.0005f, 0.005f, "%.4f");
+        }
+        if (ImGui::CollapsingHeader("Scene", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::Checkbox("Show Grid", &m_settings.showGrid);
         }
         if (ImGui::CollapsingHeader("Bloom", ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::Checkbox("Enable##b",        &m_settings.bloomEnabled);

@@ -25,5 +25,7 @@ $GLSLC shadow_depth.frag -o shadow_depth.frag.spv || { echo "Failed: shadow_dept
 $GLSLC fullscreen.vert   -o fullscreen.vert.spv   || { echo "Failed: fullscreen.vert";   exit 1; }
 $GLSLC blur.frag         -o blur.frag.spv         || { echo "Failed: blur.frag";         exit 1; }
 $GLSLC composite.frag    -o composite.frag.spv    || { echo "Failed: composite.frag";    exit 1; }
+$GLSLC grid.vert         -o grid.vert.spv         || { echo "Failed: grid.vert";         exit 1; }
+$GLSLC grid.frag         -o grid.frag.spv         || { echo "Failed: grid.frag";         exit 1; }
 
 echo "All shaders compiled successfully!"

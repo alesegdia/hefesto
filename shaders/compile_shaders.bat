@@ -22,5 +22,7 @@ set GLSLC="%VULKAN_SDK_BIN%\glslc.exe"
 %GLSLC% fullscreen.vert        -o fullscreen.vert.spv        || exit /b 1
 %GLSLC% blur.frag              -o blur.frag.spv              || exit /b 1
 %GLSLC% composite.frag         -o composite.frag.spv         || exit /b 1
+%GLSLC% grid.vert              -o grid.vert.spv              || exit /b 1
+%GLSLC% grid.frag              -o grid.frag.spv              || exit /b 1
 
 echo All shaders compiled successfully!
