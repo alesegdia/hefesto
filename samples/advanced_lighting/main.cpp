@@ -1,19 +1,34 @@
 /**
- * Advanced Lighting Sample
- * 
- * Demonstrates:
- * - Shadow mapping with PCF soft shadows
- * - Multiple dynamic lights (directional + point lights)
- * - Multiple render passes
- * - Bloom post-processing with Gaussian blur
- * - Tone mapping and gamma correction
+ * Advanced Lighting Sample – engine-style refactor
+ *
+ * Architecture:
+ *   - Scene / SceneObject  (scene.h)  – flat list of renderable objects
+ *   - Transform            (scene.h)  – TRS transform per object
+ *   - Gizmo                (gizmo.h)  – translate / rotate / scale handles
+ *
+ * Controls:
+ *   - Select an object in the "Scene" panel (left panel)
+ *   - Choose Translate / Rotate / Scale in the "Gizmo" panel
+ *   - Drag axis arrows to move/scale along one axis
+ *   - Drag plane squares to move on XZ / XY / YZ
+ *   - Drag rings (Rotate mode) to rotate around X / Y / Z
+ *   - Click in the viewport to pick objects by bounding-sphere
  */
 
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 
-#include "../src/rhi/RHI.h"
-#include "../src/rhi/vulkan/VulkanBackend.h"
+#include "../../src/rhi/RHI.h"
+#include "../../src/rhi/vulkan/VulkanBackend.h"
+
+#include "imgui.h"
+#include "imgui_impl_glfw.h"
+#include "imgui_impl_vulkan.h"
+
+// Engine headers
+#include "math_utils.h"
+#include "scene.h"
+#include "gizmo.h"
 
 #include <iostream>
 #include <fstream>
@@ -21,123 +36,10 @@
 #include <array>
 #include <chrono>
 #include <cmath>
-
-#include "imgui.h"
-#include "imgui_impl_glfw.h"
-#include "imgui_impl_vulkan.h"
+#include <string>
 
 // ============================================================================
-// Math utilities
-// ============================================================================
-
-struct Vec2 { float x, y; };
-struct Vec3 { 
-    float x, y, z; 
-    Vec3 operator+(const Vec3& o) const { return {x + o.x, y + o.y, z + o.z}; }
-    Vec3 operator-(const Vec3& o) const { return {x - o.x, y - o.y, z - o.z}; }
-    Vec3 operator*(float s) const { return {x * s, y * s, z * s}; }
-    Vec3 normalized() const {
-        float len = std::sqrt(x*x + y*y + z*z);
-        return len > 0 ? Vec3{x/len, y/len, z/len} : Vec3{0,0,0};
-    }
-};
-struct Vec4 { float x, y, z, w; };
-struct Mat4 { float m[16]; };
-
-Vec3 cross(const Vec3& a, const Vec3& b) {
-    return {a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x};
-}
-
-float dot(const Vec3& a, const Vec3& b) {
-    return a.x*b.x + a.y*b.y + a.z*b.z;
-}
-
-Mat4 identity() {
-    Mat4 m = {};
-    m.m[0] = m.m[5] = m.m[10] = m.m[15] = 1.0f;
-    return m;
-}
-
-Mat4 translate(const Vec3& v) {
-    Mat4 m = identity();
-    m.m[12] = v.x; m.m[13] = v.y; m.m[14] = v.z;
-    return m;
-}
-
-Mat4 scale(const Vec3& s) {
-    Mat4 m = identity();
-    m.m[0] = s.x; m.m[5] = s.y; m.m[10] = s.z;
-    return m;
-}
-
-Mat4 rotateY(float angle) {
-    Mat4 m = identity();
-    float c = std::cos(angle), s = std::sin(angle);
-    m.m[0] = c; m.m[2] = s;
-    m.m[8] = -s; m.m[10] = c;
-    return m;
-}
-
-Mat4 rotateX(float angle) {
-    Mat4 m = identity();
-    float c = std::cos(angle), s = std::sin(angle);
-    m.m[5] = c; m.m[6] = -s;
-    m.m[9] = s; m.m[10] = c;
-    return m;
-}
-
-Mat4 multiply(const Mat4& a, const Mat4& b) {
-    Mat4 result = {};
-    for (int row = 0; row < 4; ++row) {
-        for (int col = 0; col < 4; ++col) {
-            for (int k = 0; k < 4; ++k) {
-                result.m[col * 4 + row] += a.m[k * 4 + row] * b.m[col * 4 + k];
-            }
-        }
-    }
-    return result;
-}
-
-Mat4 perspective(float fov, float aspect, float near, float far) {
-    Mat4 m = {};
-    float tanHalfFov = std::tan(fov * 0.5f);
-    m.m[0] = 1.0f / (aspect * tanHalfFov);
-    m.m[5] = -1.0f / tanHalfFov; // Vulkan Y flip
-    m.m[10] = far / (near - far);
-    m.m[11] = -1.0f;
-    m.m[14] = (far * near) / (near - far);
-    return m;
-}
-
-Mat4 ortho(float left, float right, float bottom, float top, float near, float far) {
-    Mat4 m = {};
-    m.m[0] = 2.0f / (right - left);
-    m.m[5] = 2.0f / (top - bottom);
-    m.m[10] = -1.0f / (far - near);
-    m.m[12] = -(right + left) / (right - left);
-    m.m[13] = -(top + bottom) / (top - bottom);
-    m.m[14] = -near / (far - near);
-    m.m[15] = 1.0f;
-    return m;
-}
-
-Mat4 lookAt(const Vec3& eye, const Vec3& center, const Vec3& up) {
-    Vec3 f = (center - eye).normalized();
-    Vec3 r = cross(f, up).normalized();
-    Vec3 u = cross(r, f);
-    
-    Mat4 m = identity();
-    m.m[0] = r.x; m.m[4] = r.y; m.m[8] = r.z;
-    m.m[1] = u.x; m.m[5] = u.y; m.m[9] = u.z;
-    m.m[2] = -f.x; m.m[6] = -f.y; m.m[10] = -f.z;
-    m.m[12] = -dot(r, eye);
-    m.m[13] = -dot(u, eye);
-    m.m[14] = dot(f, eye);
-    return m;
-}
-
-// ============================================================================
-// Vertex definitions
+// Vertex layout
 // ============================================================================
 
 struct Vertex {
@@ -147,7 +49,7 @@ struct Vertex {
 };
 
 // ============================================================================
-// Push constants and UBOs
+// Push constants & UBOs
 // ============================================================================
 
 struct ShadowPushConstants {
@@ -155,11 +57,12 @@ struct ShadowPushConstants {
     Mat4 model;
 };
 
+// Lighting push constants: 3 mat4 + 1 vec4 = 208 bytes (< Vulkan min 256 B)
 struct LightingPushConstants {
     Mat4 model;
-    Mat4 view;
-    Mat4 projection;
+    Mat4 viewProj;          // pre-multiplied proj * view
     Mat4 lightSpaceMatrix;
+    Vec4 objectColor;       // rgb = material colour, a = unused
 };
 
 struct BlurPushConstants {
@@ -176,39 +79,16 @@ struct CompositePushConstants {
     float pad;
 };
 
-struct DebugSettings {
-    // Bloom
-    bool bloomEnabled       = true;
-    float bloomThreshold    = 0.8f;  // luminance above which pixels are extracted
-    float bloomIntensity    = 0.5f;
-    float blurScale         = 1.0f;
-    // Tone mapping
-    float exposure          = 1.0f;
-    float gamma             = 2.2f;
-    // Shadows
-    bool shadowsEnabled     = true;
-    float shadowBias        = 0.001f;
-    // Lights
-    bool animateLights      = true;
-    float ambientIntensity  = 0.03f;
-    float dirLightIntensity = 2.0f;
-    Vec3 dirLightColor      = {1.0f, 0.95f, 0.8f};
-    float pl1Intensity      = 3.0f;
-    Vec3 pl1Color           = {1.0f, 0.3f, 0.1f};
-    float pl2Intensity      = 3.0f;
-    Vec3 pl2Color           = {0.1f, 0.3f, 1.0f};
-};
-
-struct Light {
-    Vec4 position;  // w = 0 for directional, 1 for point
-    Vec4 color;     // w = intensity
-    Vec4 params;    // x = radius
-};
-
 struct SceneUBO {
     Vec4 viewPos;         // xyz = position, w = time
     Vec4 ambientColor;    // xyz = color, w = shadowBias
-    Vec4 objectColor;
+    Vec4 objectColor;     // .w = bloomThreshold  (.rgb unused – overridden by push constant)
+};
+
+struct Light {
+    Vec4 position;  // w=0 directional, w=1 point
+    Vec4 color;     // w=intensity
+    Vec4 params;    // x=radius
 };
 
 struct LightUBO {
@@ -218,134 +98,113 @@ struct LightUBO {
 };
 
 // ============================================================================
+// Debug / tweak settings
+// ============================================================================
+
+struct DebugSettings {
+    bool  bloomEnabled      = true;
+    float bloomThreshold    = 0.8f;
+    float bloomIntensity    = 0.5f;
+    float blurScale         = 1.0f;
+    float exposure          = 1.0f;
+    float gamma             = 2.2f;
+    bool  shadowsEnabled    = true;
+    float shadowBias        = 0.001f;
+    bool  animateObjects     = false;
+    bool  animateLights     = true;
+    float ambientIntensity  = 0.03f;
+    float dirLightIntensity = 2.0f;
+    Vec3  dirLightColor     = {1.0f, 0.95f, 0.8f};
+    float pl1Intensity      = 3.0f;
+    Vec3  pl1Color          = {1.0f, 0.3f, 0.1f};
+    float pl2Intensity      = 3.0f;
+    Vec3  pl2Color          = {0.1f, 0.3f, 1.0f};
+};
+
+// ============================================================================
 // Constants
 // ============================================================================
 
-constexpr uint32_t WIDTH = 1280;
-constexpr uint32_t HEIGHT = 720;
+constexpr uint32_t WIDTH           = 1280;
+constexpr uint32_t HEIGHT          = 720;
 constexpr uint32_t SHADOW_MAP_SIZE = 2048;
-constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
+constexpr uint32_t MAX_FRAMES      = 2;
 
 // ============================================================================
-// Geometry generation
+// Geometry helpers
 // ============================================================================
 
-void generateCube(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
-    // Front face
-    vertices.push_back({{-0.5f, -0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, {0.0f, 0.0f}});
-    vertices.push_back({{ 0.5f, -0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, {1.0f, 0.0f}});
-    vertices.push_back({{ 0.5f,  0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, {1.0f, 1.0f}});
-    vertices.push_back({{-0.5f,  0.5f,  0.5f}, { 0.0f,  0.0f,  1.0f}, {0.0f, 1.0f}});
-    
-    // Back face
-    vertices.push_back({{ 0.5f, -0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, {0.0f, 0.0f}});
-    vertices.push_back({{-0.5f, -0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, {1.0f, 0.0f}});
-    vertices.push_back({{-0.5f,  0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, {1.0f, 1.0f}});
-    vertices.push_back({{ 0.5f,  0.5f, -0.5f}, { 0.0f,  0.0f, -1.0f}, {0.0f, 1.0f}});
-    
-    // Top face
-    vertices.push_back({{-0.5f,  0.5f,  0.5f}, { 0.0f,  1.0f,  0.0f}, {0.0f, 0.0f}});
-    vertices.push_back({{ 0.5f,  0.5f,  0.5f}, { 0.0f,  1.0f,  0.0f}, {1.0f, 0.0f}});
-    vertices.push_back({{ 0.5f,  0.5f, -0.5f}, { 0.0f,  1.0f,  0.0f}, {1.0f, 1.0f}});
-    vertices.push_back({{-0.5f,  0.5f, -0.5f}, { 0.0f,  1.0f,  0.0f}, {0.0f, 1.0f}});
-    
-    // Bottom face
-    vertices.push_back({{-0.5f, -0.5f, -0.5f}, { 0.0f, -1.0f,  0.0f}, {0.0f, 0.0f}});
-    vertices.push_back({{ 0.5f, -0.5f, -0.5f}, { 0.0f, -1.0f,  0.0f}, {1.0f, 0.0f}});
-    vertices.push_back({{ 0.5f, -0.5f,  0.5f}, { 0.0f, -1.0f,  0.0f}, {1.0f, 1.0f}});
-    vertices.push_back({{-0.5f, -0.5f,  0.5f}, { 0.0f, -1.0f,  0.0f}, {0.0f, 1.0f}});
-    
-    // Right face
-    vertices.push_back({{ 0.5f, -0.5f,  0.5f}, { 1.0f,  0.0f,  0.0f}, {0.0f, 0.0f}});
-    vertices.push_back({{ 0.5f, -0.5f, -0.5f}, { 1.0f,  0.0f,  0.0f}, {1.0f, 0.0f}});
-    vertices.push_back({{ 0.5f,  0.5f, -0.5f}, { 1.0f,  0.0f,  0.0f}, {1.0f, 1.0f}});
-    vertices.push_back({{ 0.5f,  0.5f,  0.5f}, { 1.0f,  0.0f,  0.0f}, {0.0f, 1.0f}});
-    
-    // Left face
-    vertices.push_back({{-0.5f, -0.5f, -0.5f}, {-1.0f,  0.0f,  0.0f}, {0.0f, 0.0f}});
-    vertices.push_back({{-0.5f, -0.5f,  0.5f}, {-1.0f,  0.0f,  0.0f}, {1.0f, 0.0f}});
-    vertices.push_back({{-0.5f,  0.5f,  0.5f}, {-1.0f,  0.0f,  0.0f}, {1.0f, 1.0f}});
-    vertices.push_back({{-0.5f,  0.5f, -0.5f}, {-1.0f,  0.0f,  0.0f}, {0.0f, 1.0f}});
-    
-    for (uint32_t i = 0; i < 6; ++i) {
-        uint32_t base = i * 4;
-        indices.push_back(base + 0);
-        indices.push_back(base + 1);
-        indices.push_back(base + 2);
-        indices.push_back(base + 2);
-        indices.push_back(base + 3);
-        indices.push_back(base + 0);
+static void generateCube(std::vector<Vertex>& verts, std::vector<uint32_t>& idx) {
+    const float normals[6][3] = {
+        { 0, 0, 1}, { 0, 0,-1}, { 0, 1, 0},
+        { 0,-1, 0}, { 1, 0, 0}, {-1, 0, 0}
+    };
+    const float pos[6][4][3] = {
+        {{-0.5f,-0.5f, 0.5f},{ 0.5f,-0.5f, 0.5f},{ 0.5f, 0.5f, 0.5f},{-0.5f, 0.5f, 0.5f}},
+        {{ 0.5f,-0.5f,-0.5f},{-0.5f,-0.5f,-0.5f},{-0.5f, 0.5f,-0.5f},{ 0.5f, 0.5f,-0.5f}},
+        {{-0.5f, 0.5f, 0.5f},{ 0.5f, 0.5f, 0.5f},{ 0.5f, 0.5f,-0.5f},{-0.5f, 0.5f,-0.5f}},
+        {{-0.5f,-0.5f,-0.5f},{ 0.5f,-0.5f,-0.5f},{ 0.5f,-0.5f, 0.5f},{-0.5f,-0.5f, 0.5f}},
+        {{ 0.5f,-0.5f, 0.5f},{ 0.5f,-0.5f,-0.5f},{ 0.5f, 0.5f,-0.5f},{ 0.5f, 0.5f, 0.5f}},
+        {{-0.5f,-0.5f,-0.5f},{-0.5f,-0.5f, 0.5f},{-0.5f, 0.5f, 0.5f},{-0.5f, 0.5f,-0.5f}},
+    };
+    const float uv[4][2] = {{0,0},{1,0},{1,1},{0,1}};
+    for (int f = 0; f < 6; ++f) {
+        uint32_t base = static_cast<uint32_t>(verts.size());
+        for (int v = 0; v < 4; ++v) {
+            verts.push_back({ {pos[f][v][0], pos[f][v][1], pos[f][v][2]},
+                              {normals[f][0], normals[f][1], normals[f][2]},
+                              {uv[v][0], uv[v][1]} });
+        }
+        idx.push_back(base); idx.push_back(base+1); idx.push_back(base+2);
+        idx.push_back(base+2); idx.push_back(base+3); idx.push_back(base);
     }
 }
 
-void generatePlane(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, float size) {
-    float half = size * 0.5f;
-    uint32_t base = static_cast<uint32_t>(vertices.size());
-    
-    vertices.push_back({{-half, 0.0f, -half}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}});
-    vertices.push_back({{ half, 0.0f, -half}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f}});
-    vertices.push_back({{ half, 0.0f,  half}, {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f}});
-    vertices.push_back({{-half, 0.0f,  half}, {0.0f, 1.0f, 0.0f}, {0.0f, 1.0f}});
-    
-    indices.push_back(base + 0);
-    indices.push_back(base + 1);
-    indices.push_back(base + 2);
-    indices.push_back(base + 2);
-    indices.push_back(base + 3);
-    indices.push_back(base + 0);
+static void generatePlane(std::vector<Vertex>& verts, std::vector<uint32_t>& idx, float sz) {
+    float h = sz * 0.5f;
+    uint32_t base = static_cast<uint32_t>(verts.size());
+    verts.push_back({{-h, 0, -h},{0,1,0},{0,0}});
+    verts.push_back({{ h, 0, -h},{0,1,0},{1,0}});
+    verts.push_back({{ h, 0,  h},{0,1,0},{1,1}});
+    verts.push_back({{-h, 0,  h},{0,1,0},{0,1}});
+    idx.push_back(base); idx.push_back(base+1); idx.push_back(base+2);
+    idx.push_back(base+2); idx.push_back(base+3); idx.push_back(base);
 }
 
-void generateSphere(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, 
-                    float radius, int segments, int rings) {
-    uint32_t base = static_cast<uint32_t>(vertices.size());
-    
+static void generateSphere(std::vector<Vertex>& verts, std::vector<uint32_t>& idx,
+                            float radius, int segs, int rings) {
+    uint32_t base = static_cast<uint32_t>(verts.size());
     for (int y = 0; y <= rings; ++y) {
-        for (int x = 0; x <= segments; ++x) {
-            float xSegment = static_cast<float>(x) / segments;
-            float ySegment = static_cast<float>(y) / rings;
-            float xPos = std::cos(xSegment * 2.0f * 3.14159f) * std::sin(ySegment * 3.14159f);
-            float yPos = std::cos(ySegment * 3.14159f);
-            float zPos = std::sin(xSegment * 2.0f * 3.14159f) * std::sin(ySegment * 3.14159f);
-            
-            vertices.push_back({
-                {xPos * radius, yPos * radius, zPos * radius},
-                {xPos, yPos, zPos},
-                {xSegment, ySegment}
-            });
+        for (int x = 0; x <= segs; ++x) {
+            float xs = (float)x / segs, ys = (float)y / rings;
+            float xp = std::cos(xs*2.f*PI) * std::sin(ys*PI);
+            float yp = std::cos(ys*PI);
+            float zp = std::sin(xs*2.f*PI) * std::sin(ys*PI);
+            verts.push_back({{xp*radius,yp*radius,zp*radius},{xp,yp,zp},{xs,ys}});
         }
     }
-    
     for (int y = 0; y < rings; ++y) {
-        for (int x = 0; x < segments; ++x) {
-            uint32_t i0 = base + y * (segments + 1) + x;
-            uint32_t i1 = base + y * (segments + 1) + x + 1;
-            uint32_t i2 = base + (y + 1) * (segments + 1) + x;
-            uint32_t i3 = base + (y + 1) * (segments + 1) + x + 1;
-            
-            indices.push_back(i0);
-            indices.push_back(i1);
-            indices.push_back(i2);
-            indices.push_back(i1);
-            indices.push_back(i3);
-            indices.push_back(i2);
+        for (int x = 0; x < segs; ++x) {
+            uint32_t i0 = base + y*(segs+1)+x,  i1 = i0+1;
+            uint32_t i2 = base + (y+1)*(segs+1)+x, i3 = i2+1;
+            idx.push_back(i0); idx.push_back(i1); idx.push_back(i2);
+            idx.push_back(i1); idx.push_back(i3); idx.push_back(i2);
         }
     }
 }
 
 // ============================================================================
-// File utilities
+// File utility
 // ============================================================================
 
-std::vector<char> readFile(const std::string& filename) {
-    std::ifstream file(filename, std::ios::ate | std::ios::binary);
-    if (!file.is_open()) {
-        throw std::runtime_error("Failed to open file: " + filename);
-    }
-    size_t fileSize = static_cast<size_t>(file.tellg());
-    std::vector<char> buffer(fileSize);
+static std::vector<char> readFile(const std::string& path) {
+    std::ifstream file(path, std::ios::ate | std::ios::binary);
+    if (!file.is_open()) throw std::runtime_error("Cannot open: " + path);
+    size_t size = (size_t)file.tellg();
+    std::vector<char> buf(size);
     file.seekg(0);
-    file.read(buffer.data(), fileSize);
-    return buffer;
+    file.read(buf.data(), size);
+    return buf;
 }
 
 // ============================================================================
@@ -358,776 +217,495 @@ public:
         initWindow();
         initRHI();
         createResources();
+        createScene();
         initImGui();
         mainLoop();
         cleanup();
     }
 
 private:
-    GLFWwindow* m_window = nullptr;
-    std::unique_ptr<rhi::Device> m_device;
-    std::unique_ptr<rhi::Swapchain> m_swapchain;
-    
-    // Geometry
-    std::unique_ptr<rhi::Buffer> m_vertexBuffer;
-    std::unique_ptr<rhi::Buffer> m_indexBuffer;
-    uint32_t m_cubeIndexOffset = 0;
-    uint32_t m_cubeIndexCount = 0;
-    uint32_t m_planeIndexOffset = 0;
-    uint32_t m_planeIndexCount = 0;
-    uint32_t m_sphereIndexOffset = 0;
-    uint32_t m_sphereIndexCount = 0;
-    
-    // Shadow pass
-    std::unique_ptr<rhi::Texture> m_shadowMap;
-    std::unique_ptr<rhi::Sampler> m_shadowSampler;
-    std::unique_ptr<rhi::RenderPass> m_shadowRenderPass;
-    std::unique_ptr<rhi::Pipeline> m_shadowPipeline;
-    std::unique_ptr<rhi::Shader> m_shadowVertShader;
-    std::unique_ptr<rhi::Shader> m_shadowFragShader;
-    
-    // Lighting pass (renders to HDR buffer)
-    std::unique_ptr<rhi::Texture> m_hdrColorBuffer;
-    std::unique_ptr<rhi::Texture> m_brightBuffer;  // For bloom extraction
-    std::unique_ptr<rhi::Texture> m_depthBuffer;
-    std::unique_ptr<rhi::RenderPass> m_lightingRenderPass;
-    std::unique_ptr<rhi::Pipeline> m_lightingPipeline;
-    std::unique_ptr<rhi::Shader> m_lightingVertShader;
-    std::unique_ptr<rhi::Shader> m_lightingFragShader;
-    
-    // Blur pass (ping-pong)
-    std::unique_ptr<rhi::Texture> m_blurBufferA;
-    std::unique_ptr<rhi::Texture> m_blurBufferB;
-    std::unique_ptr<rhi::RenderPass> m_blurRenderPass;
-    std::unique_ptr<rhi::Pipeline> m_blurPipeline;
-    std::unique_ptr<rhi::Shader> m_blurVertShader;
-    std::unique_ptr<rhi::Shader> m_blurFragShader;
-    
-    // Composite pass
-    std::unique_ptr<rhi::RenderPass> m_compositeRenderPass;
-    std::unique_ptr<rhi::Pipeline> m_compositePipeline;
-    std::unique_ptr<rhi::Shader> m_compositeVertShader;
-    std::unique_ptr<rhi::Shader> m_compositeFragShader;
-    
-    // Samplers
-    std::unique_ptr<rhi::Sampler> m_linearSampler;
-    
-    // Uniform buffers
-    std::unique_ptr<rhi::Buffer> m_sceneUBO;
-    std::unique_ptr<rhi::Buffer> m_lightUBO;
-    
-    // Sync
-    std::vector<std::unique_ptr<rhi::Fence>> m_inFlightFences;
-    std::vector<std::unique_ptr<rhi::Semaphore>> m_imageAvailableSemaphores;
-    std::vector<std::unique_ptr<rhi::Semaphore>> m_renderFinishedSemaphores;
-    std::vector<std::unique_ptr<rhi::CommandBuffer>> m_commandBuffers;
-    
-    uint32_t m_currentFrame = 0;
-    bool m_framebufferResized = false;
-    float m_time = 0.0f;
+    // --- Window / RHI ---
+    GLFWwindow*                      m_window   = nullptr;
+    std::unique_ptr<rhi::Device>     m_device;
+    std::unique_ptr<rhi::Swapchain>  m_swapchain;
 
+    // --- Shared geometry buffers ---
+    std::unique_ptr<rhi::Buffer>     m_vertexBuffer;
+    std::unique_ptr<rhi::Buffer>     m_indexBuffer;
+    MeshHandle                       m_cubeMesh;
+    MeshHandle                       m_planeMesh;
+    MeshHandle                       m_sphereMesh;
+
+    // --- Shadow pass ---
+    std::unique_ptr<rhi::Texture>    m_shadowMap;
+    std::unique_ptr<rhi::Sampler>    m_shadowSampler;
+    std::unique_ptr<rhi::RenderPass> m_shadowRenderPass;
+    std::unique_ptr<rhi::Pipeline>   m_shadowPipeline;
+    std::unique_ptr<rhi::Shader>     m_shadowVertShader;
+    std::unique_ptr<rhi::Shader>     m_shadowFragShader;
+
+    // --- Lighting pass (HDR) ---
+    std::unique_ptr<rhi::Texture>    m_hdrColorBuffer;
+    std::unique_ptr<rhi::Texture>    m_brightBuffer;
+    std::unique_ptr<rhi::Texture>    m_depthBuffer;
+    std::unique_ptr<rhi::RenderPass> m_lightingRenderPass;
+    std::unique_ptr<rhi::Pipeline>   m_lightingPipeline;
+    std::unique_ptr<rhi::Shader>     m_lightingVertShader;
+    std::unique_ptr<rhi::Shader>     m_lightingFragShader;
+
+    // --- Blur pass ---
+    std::unique_ptr<rhi::Texture>    m_blurBufferA;
+    std::unique_ptr<rhi::Texture>    m_blurBufferB;
+    std::unique_ptr<rhi::RenderPass> m_blurRenderPass;
+    std::unique_ptr<rhi::Pipeline>   m_blurPipeline;
+    std::unique_ptr<rhi::Shader>     m_blurVertShader;
+    std::unique_ptr<rhi::Shader>     m_blurFragShader;
+
+    // --- Composite pass ---
+    std::unique_ptr<rhi::RenderPass> m_compositeRenderPass;
+    std::unique_ptr<rhi::Pipeline>   m_compositePipeline;
+    std::unique_ptr<rhi::Shader>     m_compositeVertShader;
+    std::unique_ptr<rhi::Shader>     m_compositeFragShader;
+
+    // --- Shared sampler ---
+    std::unique_ptr<rhi::Sampler>    m_linearSampler;
+
+    // --- Uniform buffers ---
+    std::unique_ptr<rhi::Buffer>     m_sceneUBO;
+    std::unique_ptr<rhi::Buffer>     m_lightUBO;
+
+    // --- Synchronisation ---
+    std::vector<std::unique_ptr<rhi::Fence>>         m_inFlightFences;
+    std::vector<std::unique_ptr<rhi::Semaphore>>     m_imageAvailableSems;
+    std::vector<std::unique_ptr<rhi::Semaphore>>     m_renderFinishedSems;
+    std::vector<std::unique_ptr<rhi::CommandBuffer>> m_commandBuffers;
+
+    uint32_t m_currentFrame       = 0;
+    bool     m_framebufferResized = false;
+    float    m_time               = 0.f;
+
+    // --- ImGui ---
+    VkDescriptorPool m_imguiPool = VK_NULL_HANDLE;
+
+    // --- Scene & gizmo ---
+    Scene         m_scene;
+    Gizmo         m_gizmo;
     DebugSettings m_settings;
-    VkDescriptorPool m_imguiDescriptorPool = VK_NULL_HANDLE;
+
+    // --- Mouse state for gizmo ---
+    bool m_prevLMB     = false;
+    bool m_lmbDown     = false;
+    bool m_lmbJustDown = false;
+
+    // --- Free-fly camera ---
+    Vec3  m_camPos     = {4.f, 3.f, 6.f};
+    float m_camYaw     = -100.f * DEG2RAD;  // radians
+    float m_camPitch   = -20.f  * DEG2RAD;  // radians
+    bool  m_rmb        = false;             // right mouse button (look mode)
+    double m_prevMouseX = 0.0;
+    double m_prevMouseY = 0.0;
+    float m_camSpeed    = 5.f;              // units/sec
+    float m_mouseSens   = 0.002f;
+
+    // ========================================================================
+    //  Initialisation
+    // ========================================================================
 
     void initWindow() {
         glfwInit();
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-        glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
-        m_window = glfwCreateWindow(WIDTH, HEIGHT, "Advanced Lighting Demo", nullptr, nullptr);
+        glfwWindowHint(GLFW_RESIZABLE,  GLFW_TRUE);
+        m_window = glfwCreateWindow(WIDTH, HEIGHT,
+                                    "Advanced Lighting – Engine View", nullptr, nullptr);
         glfwSetWindowUserPointer(m_window, this);
-        glfwSetFramebufferSizeCallback(m_window, [](GLFWwindow* window, int, int) {
-            auto* app = static_cast<AdvancedLightingDemo*>(glfwGetWindowUserPointer(window));
-            app->m_framebufferResized = true;
+        glfwSetFramebufferSizeCallback(m_window, [](GLFWwindow* w, int, int) {
+            static_cast<AdvancedLightingDemo*>(glfwGetWindowUserPointer(w))
+                ->m_framebufferResized = true;
         });
     }
-    
+
     void initRHI() {
-        rhi::DeviceDesc deviceDesc;
-        deviceDesc.applicationName = "Advanced Lighting Demo";
-        deviceDesc.enableValidation = true;
-        deviceDesc.enableDebugMarkers = true;
-        deviceDesc.windowHandle = m_window;
-        
-        m_device = rhi::createDevice(deviceDesc);
-        
-        std::cout << "Device: " << m_device->getCapabilities().deviceName << std::endl;
-        
-        rhi::SwapchainDesc swapDesc;
-        swapDesc.windowHandle = m_window;
-        swapDesc.extent = {WIDTH, HEIGHT};
-        swapDesc.format = rhi::Format::B8G8R8A8_SRGB;
-        swapDesc.presentMode = rhi::PresentMode::Mailbox;
-        swapDesc.debugName = "MainSwapchain";
-        
-        m_swapchain = m_device->createSwapchain(swapDesc);
+        rhi::DeviceDesc dd;
+        dd.applicationName   = "Advanced Lighting Demo";
+        dd.enableValidation  = true;
+        dd.enableDebugMarkers= true;
+        dd.windowHandle      = m_window;
+        m_device = rhi::createDevice(dd);
+        std::cout << "GPU: " << m_device->getCapabilities().deviceName << "\n";
+
+        rhi::SwapchainDesc sd;
+        sd.windowHandle = m_window;
+        sd.extent       = {WIDTH, HEIGHT};
+        sd.format       = rhi::Format::B8G8R8A8_SRGB;
+        sd.presentMode  = rhi::PresentMode::Mailbox;
+        sd.debugName    = "MainSwapchain";
+        m_swapchain = m_device->createSwapchain(sd);
     }
-    
+
     void createResources() {
-        std::cout << "[Init] Creating geometry..." << std::endl;
-        createGeometry();
-        std::cout << "[Init] Creating shadow resources..." << std::endl;
-        createShadowResources();
-        std::cout << "[Init] Creating lighting resources..." << std::endl;
-        createLightingResources();
-        std::cout << "[Init] Creating blur resources..." << std::endl;
-        createBlurResources();
-        std::cout << "[Init] Creating composite resources..." << std::endl;
-        createCompositeResources();
-        std::cout << "[Init] Creating uniform buffers..." << std::endl;
-        createUniformBuffers();
-        std::cout << "[Init] Creating sync objects..." << std::endl;
-        createSyncObjects();
-        std::cout << "[Init] All resources created successfully." << std::endl;
+        std::cout << "[Init] Geometry\n";   createGeometry();
+        std::cout << "[Init] Shadow\n";     createShadowResources();
+        std::cout << "[Init] Lighting\n";   createLightingResources();
+        std::cout << "[Init] Blur\n";       createBlurResources();
+        std::cout << "[Init] Composite\n";  createCompositeResources();
+        std::cout << "[Init] UBOs\n";       createUniformBuffers();
+        std::cout << "[Init] Sync\n";       createSyncObjects();
+        std::cout << "[Init] Done\n";
     }
-    
+
+    // ========================================================================
+    //  Scene setup
+    // ========================================================================
+
+    void createScene() {
+        // Floor (not selectable via gizmo)
+        Transform floorT;
+        floorT.position = {0.f, -1.f, 0.f};
+        Material floorMat;
+        floorMat.color = {0.6f, 0.6f, 0.65f};
+        auto& floor = m_scene.addObject("Floor", MeshType::Plane, m_planeMesh,
+                                        floorT, floorMat);
+        floor.selectable = false;
+
+        // 3 cubes placed at their t=0 animation positions
+        const Vec3 cubeColors[] = {
+            {0.9f, 0.3f, 0.2f},
+            {0.2f, 0.8f, 0.4f},
+            {0.3f, 0.4f, 0.9f},
+        };
+        for (int i = 0; i < 3; ++i) {
+            float angle = i * (2.f * PI / 3.f);
+            Transform t;
+            t.position = { std::cos(angle) * 2.f, 0.f, std::sin(angle) * 2.f };
+            t.eulerDeg = { 0.f, angle * RAD2DEG, 0.f };
+            Material mat;
+            mat.color = cubeColors[i];
+            m_scene.addObject("Cube " + std::to_string(i+1),
+                              MeshType::Cube, m_cubeMesh, t, mat);
+        }
+
+        // Central sphere
+        Transform sphT;
+        sphT.position = {0.f, 0.5f, 0.f};
+        sphT.scale    = {1.5f, 1.5f, 1.5f};
+        Material sphMat;
+        sphMat.color     = {0.9f, 0.85f, 0.75f};
+        sphMat.metallic  = 0.7f;
+        sphMat.roughness = 0.2f;
+        m_scene.addObject("Sphere", MeshType::Sphere, m_sphereMesh, sphT, sphMat);
+    }
+
+    // ========================================================================
+    //  Geometry
+    // ========================================================================
+
     void createGeometry() {
-        std::vector<Vertex> vertices;
-        std::vector<uint32_t> indices;
-        
-        // Cube
-        m_cubeIndexOffset = 0;
-        generateCube(vertices, indices);
-        m_cubeIndexCount = static_cast<uint32_t>(indices.size());
-        
-        // Floor plane
-        m_planeIndexOffset = static_cast<uint32_t>(indices.size());
-        generatePlane(vertices, indices, 10.0f);
-        m_planeIndexCount = static_cast<uint32_t>(indices.size()) - m_planeIndexOffset;
-        
-        // Sphere
-        m_sphereIndexOffset = static_cast<uint32_t>(indices.size());
-        generateSphere(vertices, indices, 0.5f, 32, 16);
-        m_sphereIndexCount = static_cast<uint32_t>(indices.size()) - m_sphereIndexOffset;
-        
-        rhi::BufferDesc vbDesc;
-        vbDesc.size = vertices.size() * sizeof(Vertex);
-        vbDesc.usage = rhi::BufferUsage::VertexBuffer;
-        vbDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
-        vbDesc.debugName = "VertexBuffer";
-        m_vertexBuffer = m_device->createBuffer(vbDesc);
-        m_vertexBuffer->uploadData(vertices.data(), vbDesc.size);
-        
-        rhi::BufferDesc ibDesc;
-        ibDesc.size = indices.size() * sizeof(uint32_t);
-        ibDesc.usage = rhi::BufferUsage::IndexBuffer;
-        ibDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
-        ibDesc.debugName = "IndexBuffer";
-        m_indexBuffer = m_device->createBuffer(ibDesc);
-        m_indexBuffer->uploadData(indices.data(), ibDesc.size);
+        std::vector<Vertex>   verts;
+        std::vector<uint32_t> idx;
+
+        m_cubeMesh.indexOffset = 0;
+        generateCube(verts, idx);
+        m_cubeMesh.indexCount  = static_cast<uint32_t>(idx.size());
+        m_cubeMesh.boundRadius = 0.87f;
+
+        m_planeMesh.indexOffset = static_cast<uint32_t>(idx.size());
+        generatePlane(verts, idx, 10.f);
+        m_planeMesh.indexCount  = static_cast<uint32_t>(idx.size()) - m_planeMesh.indexOffset;
+        m_planeMesh.boundRadius = 7.1f;
+
+        m_sphereMesh.indexOffset = static_cast<uint32_t>(idx.size());
+        generateSphere(verts, idx, 0.5f, 32, 16);
+        m_sphereMesh.indexCount  = static_cast<uint32_t>(idx.size()) - m_sphereMesh.indexOffset;
+        m_sphereMesh.boundRadius = 0.5f;
+
+        rhi::BufferDesc vbd;
+        vbd.size = verts.size() * sizeof(Vertex);
+        vbd.usage = rhi::BufferUsage::VertexBuffer;
+        vbd.memoryUsage = rhi::MemoryUsage::CpuToGpu;
+        vbd.debugName = "VertexBuffer";
+        m_vertexBuffer = m_device->createBuffer(vbd);
+        m_vertexBuffer->uploadData(verts.data(), vbd.size);
+
+        rhi::BufferDesc ibd;
+        ibd.size = idx.size() * sizeof(uint32_t);
+        ibd.usage = rhi::BufferUsage::IndexBuffer;
+        ibd.memoryUsage = rhi::MemoryUsage::CpuToGpu;
+        ibd.debugName = "IndexBuffer";
+        m_indexBuffer = m_device->createBuffer(ibd);
+        m_indexBuffer->uploadData(idx.data(), ibd.size);
     }
-    
+
+    // ========================================================================
+    //  Shadow resources
+    // ========================================================================
+
     void createShadowResources() {
-        // Shadow map texture
-        rhi::TextureDesc shadowDesc;
-        shadowDesc.type = rhi::TextureType::Texture2D;
-        shadowDesc.extent = {SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 1};
-        shadowDesc.format = rhi::Format::D32_FLOAT;
-        shadowDesc.usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled;
-        shadowDesc.debugName = "ShadowMap";
-        m_shadowMap = m_device->createTexture(shadowDesc);
-        
-        // Shadow sampler with comparison
-        rhi::SamplerDesc samplerDesc;
-        samplerDesc.minFilter = rhi::Filter::Linear;
-        samplerDesc.magFilter = rhi::Filter::Linear;
-        samplerDesc.addressModeU = rhi::SamplerAddressMode::ClampToBorder;
-        samplerDesc.addressModeV = rhi::SamplerAddressMode::ClampToBorder;
-        samplerDesc.debugName = "ShadowSampler";
-        m_shadowSampler = m_device->createSampler(samplerDesc);
-        
-        // Shaders
-        auto shadowVertCode = readFile("shaders/shadow_depth.vert.spv");
-        auto shadowFragCode = readFile("shaders/shadow_depth.frag.spv");
-        
-        rhi::ShaderDesc vertDesc;
-        vertDesc.stage = rhi::ShaderStage::Vertex;
-        vertDesc.code = reinterpret_cast<const uint32_t*>(shadowVertCode.data());
-        vertDesc.codeSize = shadowVertCode.size();
-        vertDesc.entryPoint = "main";
-        m_shadowVertShader = m_device->createShader(vertDesc);
-        
-        rhi::ShaderDesc fragDesc;
-        fragDesc.stage = rhi::ShaderStage::Fragment;
-        fragDesc.code = reinterpret_cast<const uint32_t*>(shadowFragCode.data());
-        fragDesc.codeSize = shadowFragCode.size();
-        fragDesc.entryPoint = "main";
-        m_shadowFragShader = m_device->createShader(fragDesc);
-        
-        // Render pass
-        rhi::RenderPassDesc rpDesc;
-        rpDesc.debugName = "ShadowRenderPass";
-        
-        // Depth attachment — stored and sampled later as a shadow map
-        rhi::AttachmentDesc depthAttachment;
-        depthAttachment.format = rhi::Format::D32_FLOAT;
-        depthAttachment.samples = 1;
-        depthAttachment.loadOp = rhi::AttachmentLoadOp::Clear;
-        depthAttachment.storeOp = rhi::AttachmentStoreOp::Store;
-        depthAttachment.stencilLoadOp = rhi::AttachmentLoadOp::DontCare;
-        depthAttachment.stencilStoreOp = rhi::AttachmentStoreOp::DontCare;
-        depthAttachment.isSampled = true;  // will be sampled as a shadow map
-        rpDesc.attachments.push_back(depthAttachment);
-        
-        // Subpass with only depth attachment
-        rhi::SubpassDesc subpass;
-        subpass.depthStencilAttachment = new rhi::AttachmentReference{0};
-        rpDesc.subpasses.push_back(subpass);
-        
-        m_shadowRenderPass = m_device->createRenderPass(rpDesc);
-        
-        // Pipeline
-        rhi::PipelineDesc pipeDesc;
-        pipeDesc.vertexShader = m_shadowVertShader.get();
-        pipeDesc.fragmentShader = m_shadowFragShader.get();
-        pipeDesc.renderPass = m_shadowRenderPass.get();
-        pipeDesc.vertexBindings = {{0, sizeof(Vertex), false}};
-        pipeDesc.vertexAttributes = {
-            {0, 0, rhi::Format::R32G32B32_FLOAT, offsetof(Vertex, position)}
-        };
-        pipeDesc.depthStencil.depthTestEnable = true;
-        pipeDesc.depthStencil.depthWriteEnable = true;
-        pipeDesc.rasterization.cullMode = rhi::CullMode::Front; // Front-face culling for shadow acne
-        pipeDesc.debugName = "ShadowPipeline";
-        m_shadowPipeline = m_device->createPipeline(pipeDesc);
+        rhi::TextureDesc td;
+        td.type    = rhi::TextureType::Texture2D;
+        td.extent  = {SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 1};
+        td.format  = rhi::Format::D32_FLOAT;
+        td.usage   = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled;
+        td.debugName = "ShadowMap";
+        m_shadowMap = m_device->createTexture(td);
+
+        rhi::SamplerDesc ssd;
+        ssd.minFilter    = rhi::Filter::Linear;
+        ssd.magFilter    = rhi::Filter::Linear;
+        ssd.addressModeU = rhi::SamplerAddressMode::ClampToBorder;
+        ssd.addressModeV = rhi::SamplerAddressMode::ClampToBorder;
+        ssd.debugName    = "ShadowSampler";
+        m_shadowSampler  = m_device->createSampler(ssd);
+
+        auto vc = readFile("shaders/shadow_depth.vert.spv");
+        auto fc = readFile("shaders/shadow_depth.frag.spv");
+        rhi::ShaderDesc svd; svd.stage = rhi::ShaderStage::Vertex;
+        svd.code = (const uint32_t*)vc.data(); svd.codeSize = vc.size(); svd.entryPoint = "main";
+        m_shadowVertShader = m_device->createShader(svd);
+        rhi::ShaderDesc sfd; sfd.stage = rhi::ShaderStage::Fragment;
+        sfd.code = (const uint32_t*)fc.data(); sfd.codeSize = fc.size(); sfd.entryPoint = "main";
+        m_shadowFragShader = m_device->createShader(sfd);
+
+        rhi::RenderPassDesc rpd; rpd.debugName = "ShadowRenderPass";
+        rhi::AttachmentDesc da;
+        da.format = rhi::Format::D32_FLOAT; da.samples = 1;
+        da.loadOp = rhi::AttachmentLoadOp::Clear; da.storeOp = rhi::AttachmentStoreOp::Store;
+        da.stencilLoadOp = rhi::AttachmentLoadOp::DontCare;
+        da.stencilStoreOp = rhi::AttachmentStoreOp::DontCare;
+        da.isSampled = true;
+        rpd.attachments.push_back(da);
+        rhi::SubpassDesc sp;
+        sp.depthStencilAttachment = new rhi::AttachmentReference{0};
+        rpd.subpasses.push_back(sp);
+        m_shadowRenderPass = m_device->createRenderPass(rpd);
+
+        rhi::PipelineDesc pd;
+        pd.vertexShader   = m_shadowVertShader.get();
+        pd.fragmentShader = m_shadowFragShader.get();
+        pd.renderPass     = m_shadowRenderPass.get();
+        pd.vertexBindings    = {{0, sizeof(Vertex), false}};
+        pd.vertexAttributes  = {{0, 0, rhi::Format::R32G32B32_FLOAT, offsetof(Vertex,position)}};
+        pd.depthStencil.depthTestEnable  = true;
+        pd.depthStencil.depthWriteEnable = true;
+        pd.rasterization.cullMode = rhi::CullMode::Front;
+        pd.debugName = "ShadowPipeline";
+        m_shadowPipeline = m_device->createPipeline(pd);
     }
-    
+
+    // ========================================================================
+    //  Lighting resources
+    // ========================================================================
+
     void createLightingResources() {
-        auto extent = m_swapchain->getExtent();
-        
-        // HDR color buffer
-        rhi::TextureDesc colorDesc;
-        colorDesc.type = rhi::TextureType::Texture2D;
-        colorDesc.extent = {extent.width, extent.height, 1};
-        colorDesc.format = rhi::Format::R16G16B16A16_FLOAT;
-        colorDesc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
-        colorDesc.debugName = "HDRColorBuffer";
-        m_hdrColorBuffer = m_device->createTexture(colorDesc);
-        
-        // Bright color buffer (for bloom)
-        colorDesc.debugName = "BrightBuffer";
-        m_brightBuffer = m_device->createTexture(colorDesc);
-        
-        // Depth buffer
-        rhi::TextureDesc depthDesc;
-        depthDesc.type = rhi::TextureType::Texture2D;
-        depthDesc.extent = {extent.width, extent.height, 1};
-        depthDesc.format = rhi::Format::D32_FLOAT;
-        depthDesc.usage = rhi::TextureUsage::DepthStencilAttachment;
-        depthDesc.debugName = "DepthBuffer";
-        m_depthBuffer = m_device->createTexture(depthDesc);
-        
-        // Shaders
-        auto lightVertCode = readFile("shaders/lighting.vert.spv");
-        auto lightFragCode = readFile("shaders/lighting.frag.spv");
-        
-        rhi::ShaderDesc vertDesc;
-        vertDesc.stage = rhi::ShaderStage::Vertex;
-        vertDesc.code = reinterpret_cast<const uint32_t*>(lightVertCode.data());
-        vertDesc.codeSize = lightVertCode.size();
-        vertDesc.entryPoint = "main";
-        m_lightingVertShader = m_device->createShader(vertDesc);
-        
-        rhi::ShaderDesc fragDesc;
-        fragDesc.stage = rhi::ShaderStage::Fragment;
-        fragDesc.code = reinterpret_cast<const uint32_t*>(lightFragCode.data());
-        fragDesc.codeSize = lightFragCode.size();
-        fragDesc.entryPoint = "main";
-        m_lightingFragShader = m_device->createShader(fragDesc);
-        
-        // Render pass with 2 color attachments
-        rhi::RenderPassDesc rpDesc;
-        rpDesc.debugName = "LightingRenderPass";
-        
-        // Color attachment 0 (HDR)
-        rhi::AttachmentDesc colorAttachment0;
-        colorAttachment0.format = rhi::Format::R16G16B16A16_FLOAT;
-        colorAttachment0.samples = 1;
-        colorAttachment0.loadOp = rhi::AttachmentLoadOp::Clear;
-        colorAttachment0.storeOp = rhi::AttachmentStoreOp::Store;
-        colorAttachment0.isSampled = true;  // sampled in composite pass
-        rpDesc.attachments.push_back(colorAttachment0);
-        
-        // Color attachment 1 (Bright)
-        rhi::AttachmentDesc colorAttachment1;
-        colorAttachment1.format = rhi::Format::R16G16B16A16_FLOAT;
-        colorAttachment1.samples = 1;
-        colorAttachment1.loadOp = rhi::AttachmentLoadOp::Clear;
-        colorAttachment1.storeOp = rhi::AttachmentStoreOp::Store;
-        colorAttachment1.isSampled = true;  // sampled in blur pass
-        rpDesc.attachments.push_back(colorAttachment1);
-        
-        // Depth attachment
-        rhi::AttachmentDesc depthAttachment;
-        depthAttachment.format = rhi::Format::D32_FLOAT;
-        depthAttachment.samples = 1;
-        depthAttachment.loadOp = rhi::AttachmentLoadOp::Clear;
-        depthAttachment.storeOp = rhi::AttachmentStoreOp::DontCare;
-        rpDesc.attachments.push_back(depthAttachment);
-        
-        // Subpass
-        rhi::SubpassDesc subpass;
-        subpass.colorAttachments = {{0}, {1}};
-        subpass.depthStencilAttachment = new rhi::AttachmentReference{2};
-        rpDesc.subpasses.push_back(subpass);
-        
-        m_lightingRenderPass = m_device->createRenderPass(rpDesc);
-        
-        // Pipeline
-        rhi::PipelineDesc pipeDesc;
-        pipeDesc.vertexShader = m_lightingVertShader.get();
-        pipeDesc.fragmentShader = m_lightingFragShader.get();
-        pipeDesc.renderPass = m_lightingRenderPass.get();
-        pipeDesc.vertexBindings = {{0, sizeof(Vertex), false}};
-        pipeDesc.vertexAttributes = {
-            {0, 0, rhi::Format::R32G32B32_FLOAT, offsetof(Vertex, position)},
-            {1, 0, rhi::Format::R32G32B32_FLOAT, offsetof(Vertex, normal)},
-            {2, 0, rhi::Format::R32G32_FLOAT, offsetof(Vertex, texCoord)}
+        auto ext = m_swapchain->getExtent();
+
+        rhi::TextureDesc cd;
+        cd.type    = rhi::TextureType::Texture2D;
+        cd.extent  = {ext.width, ext.height, 1};
+        cd.format  = rhi::Format::R16G16B16A16_FLOAT;
+        cd.usage   = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
+        cd.debugName = "HDRColorBuffer";
+        m_hdrColorBuffer = m_device->createTexture(cd);
+        cd.debugName = "BrightBuffer";
+        m_brightBuffer   = m_device->createTexture(cd);
+
+        rhi::TextureDesc dd;
+        dd.type    = rhi::TextureType::Texture2D;
+        dd.extent  = {ext.width, ext.height, 1};
+        dd.format  = rhi::Format::D32_FLOAT;
+        dd.usage   = rhi::TextureUsage::DepthStencilAttachment;
+        dd.debugName = "DepthBuffer";
+        m_depthBuffer = m_device->createTexture(dd);
+
+        auto vc = readFile("shaders/lighting.vert.spv");
+        auto fc = readFile("shaders/lighting.frag.spv");
+        rhi::ShaderDesc lvd; lvd.stage = rhi::ShaderStage::Vertex;
+        lvd.code = (const uint32_t*)vc.data(); lvd.codeSize = vc.size(); lvd.entryPoint = "main";
+        m_lightingVertShader = m_device->createShader(lvd);
+        rhi::ShaderDesc lfd; lfd.stage = rhi::ShaderStage::Fragment;
+        lfd.code = (const uint32_t*)fc.data(); lfd.codeSize = fc.size(); lfd.entryPoint = "main";
+        m_lightingFragShader = m_device->createShader(lfd);
+
+        rhi::RenderPassDesc rpd; rpd.debugName = "LightingRenderPass";
+        rhi::AttachmentDesc ca0;
+        ca0.format = rhi::Format::R16G16B16A16_FLOAT; ca0.samples = 1;
+        ca0.loadOp = rhi::AttachmentLoadOp::Clear; ca0.storeOp = rhi::AttachmentStoreOp::Store;
+        ca0.isSampled = true;
+        rpd.attachments.push_back(ca0);
+        rhi::AttachmentDesc ca1 = ca0;
+        rpd.attachments.push_back(ca1);
+        rhi::AttachmentDesc depA;
+        depA.format = rhi::Format::D32_FLOAT; depA.samples = 1;
+        depA.loadOp = rhi::AttachmentLoadOp::Clear; depA.storeOp = rhi::AttachmentStoreOp::DontCare;
+        rpd.attachments.push_back(depA);
+        rhi::SubpassDesc sp;
+        sp.colorAttachments = {{0},{1}};
+        sp.depthStencilAttachment = new rhi::AttachmentReference{2};
+        rpd.subpasses.push_back(sp);
+        m_lightingRenderPass = m_device->createRenderPass(rpd);
+
+        rhi::PipelineDesc pd;
+        pd.vertexShader   = m_lightingVertShader.get();
+        pd.fragmentShader = m_lightingFragShader.get();
+        pd.renderPass     = m_lightingRenderPass.get();
+        pd.vertexBindings = {{0, sizeof(Vertex), false}};
+        pd.vertexAttributes = {
+            {0, 0, rhi::Format::R32G32B32_FLOAT, offsetof(Vertex,position)},
+            {1, 0, rhi::Format::R32G32B32_FLOAT, offsetof(Vertex,normal)},
+            {2, 0, rhi::Format::R32G32_FLOAT,    offsetof(Vertex,texCoord)},
         };
-        pipeDesc.depthStencil.depthTestEnable = true;
-        pipeDesc.depthStencil.depthWriteEnable = true;
-        pipeDesc.rasterization.cullMode = rhi::CullMode::Back;
-        // Two color blend attachments to match the render pass (HDR + bright/bloom extraction)
-        rhi::ColorBlendAttachment blendNoBlend{};
-        pipeDesc.colorBlend.attachments = {blendNoBlend, blendNoBlend};
-        pipeDesc.debugName = "LightingPipeline";
-        m_lightingPipeline = m_device->createPipeline(pipeDesc);
-        
-        // Linear sampler for textures
-        rhi::SamplerDesc samplerDesc;
-        samplerDesc.minFilter = rhi::Filter::Linear;
-        samplerDesc.magFilter = rhi::Filter::Linear;
-        samplerDesc.addressModeU = rhi::SamplerAddressMode::ClampToEdge;
-        samplerDesc.addressModeV = rhi::SamplerAddressMode::ClampToEdge;
-        m_linearSampler = m_device->createSampler(samplerDesc);
+        pd.depthStencil.depthTestEnable  = true;
+        pd.depthStencil.depthWriteEnable = true;
+        pd.rasterization.cullMode = rhi::CullMode::Back;
+        rhi::ColorBlendAttachment ba{};
+        pd.colorBlend.attachments = {ba, ba};
+        pd.debugName = "LightingPipeline";
+        m_lightingPipeline = m_device->createPipeline(pd);
+
+        rhi::SamplerDesc lsd;
+        lsd.minFilter    = rhi::Filter::Linear;
+        lsd.magFilter    = rhi::Filter::Linear;
+        lsd.addressModeU = rhi::SamplerAddressMode::ClampToEdge;
+        lsd.addressModeV = rhi::SamplerAddressMode::ClampToEdge;
+        m_linearSampler  = m_device->createSampler(lsd);
     }
-    
+
+    // ========================================================================
+    //  Blur resources
+    // ========================================================================
+
     void createBlurResources() {
-        auto extent = m_swapchain->getExtent();
-        
-        // Ping-pong buffers at half resolution for blur
-        rhi::TextureDesc blurDesc;
-        blurDesc.type = rhi::TextureType::Texture2D;
-        blurDesc.extent = {extent.width / 2, extent.height / 2, 1};
-        blurDesc.format = rhi::Format::R16G16B16A16_FLOAT;
-        blurDesc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
-        blurDesc.debugName = "BlurBufferA";
-        m_blurBufferA = m_device->createTexture(blurDesc);
-        
-        blurDesc.debugName = "BlurBufferB";
-        m_blurBufferB = m_device->createTexture(blurDesc);
-        
-        // Shaders
-        auto blurVertCode = readFile("shaders/fullscreen.vert.spv");
-        auto blurFragCode = readFile("shaders/blur.frag.spv");
-        
-        rhi::ShaderDesc vertDesc;
-        vertDesc.stage = rhi::ShaderStage::Vertex;
-        vertDesc.code = reinterpret_cast<const uint32_t*>(blurVertCode.data());
-        vertDesc.codeSize = blurVertCode.size();
-        vertDesc.entryPoint = "main";
-        m_blurVertShader = m_device->createShader(vertDesc);
-        
-        rhi::ShaderDesc fragDesc;
-        fragDesc.stage = rhi::ShaderStage::Fragment;
-        fragDesc.code = reinterpret_cast<const uint32_t*>(blurFragCode.data());
-        fragDesc.codeSize = blurFragCode.size();
-        fragDesc.entryPoint = "main";
-        m_blurFragShader = m_device->createShader(fragDesc);
-        
-        // Render pass
-        rhi::RenderPassDesc rpDesc;
-        rpDesc.debugName = "BlurRenderPass";
-        
-        rhi::AttachmentDesc colorAttachment;
-        colorAttachment.format = rhi::Format::R16G16B16A16_FLOAT;
-        colorAttachment.samples = 1;
-        colorAttachment.loadOp = rhi::AttachmentLoadOp::DontCare;
-        colorAttachment.storeOp = rhi::AttachmentStoreOp::Store;
-        colorAttachment.isSampled = true;  // sampled by next blur pass or composite
-        rpDesc.attachments.push_back(colorAttachment);
-        
-        rhi::SubpassDesc subpass;
-        subpass.colorAttachments = {{0}};
-        rpDesc.subpasses.push_back(subpass);
-        
-        m_blurRenderPass = m_device->createRenderPass(rpDesc);
-        
-        // Pipeline
-        rhi::PipelineDesc pipeDesc;
-        pipeDesc.vertexShader = m_blurVertShader.get();
-        pipeDesc.fragmentShader = m_blurFragShader.get();
-        pipeDesc.renderPass = m_blurRenderPass.get();
-        pipeDesc.depthStencil.depthTestEnable = false;
-        pipeDesc.depthStencil.depthWriteEnable = false;
-        pipeDesc.rasterization.cullMode = rhi::CullMode::None;
-        pipeDesc.debugName = "BlurPipeline";
-        m_blurPipeline = m_device->createPipeline(pipeDesc);
+        auto ext = m_swapchain->getExtent();
+        rhi::TextureDesc bd;
+        bd.type    = rhi::TextureType::Texture2D;
+        bd.extent  = {ext.width/2, ext.height/2, 1};
+        bd.format  = rhi::Format::R16G16B16A16_FLOAT;
+        bd.usage   = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
+        bd.debugName = "BlurBufferA";
+        m_blurBufferA = m_device->createTexture(bd);
+        bd.debugName = "BlurBufferB";
+        m_blurBufferB = m_device->createTexture(bd);
+
+        auto bvc = readFile("shaders/fullscreen.vert.spv");
+        auto bfc = readFile("shaders/blur.frag.spv");
+        rhi::ShaderDesc bvd; bvd.stage = rhi::ShaderStage::Vertex;
+        bvd.code = (const uint32_t*)bvc.data(); bvd.codeSize = bvc.size(); bvd.entryPoint = "main";
+        m_blurVertShader = m_device->createShader(bvd);
+        rhi::ShaderDesc bfd; bfd.stage = rhi::ShaderStage::Fragment;
+        bfd.code = (const uint32_t*)bfc.data(); bfd.codeSize = bfc.size(); bfd.entryPoint = "main";
+        m_blurFragShader = m_device->createShader(bfd);
+
+        rhi::RenderPassDesc rpd; rpd.debugName = "BlurRenderPass";
+        rhi::AttachmentDesc ca;
+        ca.format = rhi::Format::R16G16B16A16_FLOAT; ca.samples = 1;
+        ca.loadOp = rhi::AttachmentLoadOp::DontCare; ca.storeOp = rhi::AttachmentStoreOp::Store;
+        ca.isSampled = true;
+        rpd.attachments.push_back(ca);
+        rhi::SubpassDesc sp; sp.colorAttachments = {{0}};
+        rpd.subpasses.push_back(sp);
+        m_blurRenderPass = m_device->createRenderPass(rpd);
+
+        rhi::PipelineDesc pd;
+        pd.vertexShader   = m_blurVertShader.get();
+        pd.fragmentShader = m_blurFragShader.get();
+        pd.renderPass     = m_blurRenderPass.get();
+        pd.depthStencil.depthTestEnable  = false;
+        pd.depthStencil.depthWriteEnable = false;
+        pd.rasterization.cullMode = rhi::CullMode::None;
+        pd.debugName = "BlurPipeline";
+        m_blurPipeline = m_device->createPipeline(pd);
     }
-    
+
+    // ========================================================================
+    //  Composite resources
+    // ========================================================================
+
     void createCompositeResources() {
-        auto compositeVertCode = readFile("shaders/fullscreen.vert.spv");
-        auto compositeFragCode = readFile("shaders/composite.frag.spv");
-        
-        rhi::ShaderDesc vertDesc;
-        vertDesc.stage = rhi::ShaderStage::Vertex;
-        vertDesc.code = reinterpret_cast<const uint32_t*>(compositeVertCode.data());
-        vertDesc.codeSize = compositeVertCode.size();
-        vertDesc.entryPoint = "main";
-        m_compositeVertShader = m_device->createShader(vertDesc);
-        
-        rhi::ShaderDesc fragDesc;
-        fragDesc.stage = rhi::ShaderStage::Fragment;
-        fragDesc.code = reinterpret_cast<const uint32_t*>(compositeFragCode.data());
-        fragDesc.codeSize = compositeFragCode.size();
-        fragDesc.entryPoint = "main";
-        m_compositeFragShader = m_device->createShader(fragDesc);
-        
-        // Render pass to swapchain
-        rhi::RenderPassDesc rpDesc;
-        rpDesc.debugName = "CompositeRenderPass";
-        
-        rhi::AttachmentDesc colorAttachment;
-        colorAttachment.format = rhi::Format::B8G8R8A8_SRGB;
-        colorAttachment.samples = 1;
-        colorAttachment.loadOp = rhi::AttachmentLoadOp::DontCare;
-        colorAttachment.storeOp = rhi::AttachmentStoreOp::Store;
-        colorAttachment.isPresent = true;   // this IS the swapchain surface
-        colorAttachment.isSampled = false;
-        rpDesc.attachments.push_back(colorAttachment);
-        
-        rhi::SubpassDesc subpass;
-        subpass.colorAttachments = {{0}};
-        rpDesc.subpasses.push_back(subpass);
-        
-        m_compositeRenderPass = m_device->createRenderPass(rpDesc);
-        
-        // Pipeline
-        rhi::PipelineDesc pipeDesc;
-        pipeDesc.vertexShader = m_compositeVertShader.get();
-        pipeDesc.fragmentShader = m_compositeFragShader.get();
-        pipeDesc.renderPass = m_compositeRenderPass.get();
-        pipeDesc.depthStencil.depthTestEnable = false;
-        pipeDesc.depthStencil.depthWriteEnable = false;
-        pipeDesc.rasterization.cullMode = rhi::CullMode::None;
-        pipeDesc.debugName = "CompositePipeline";
-        m_compositePipeline = m_device->createPipeline(pipeDesc);
+        auto cvc = readFile("shaders/fullscreen.vert.spv");
+        auto cfc = readFile("shaders/composite.frag.spv");
+        rhi::ShaderDesc cvd; cvd.stage = rhi::ShaderStage::Vertex;
+        cvd.code = (const uint32_t*)cvc.data(); cvd.codeSize = cvc.size(); cvd.entryPoint = "main";
+        m_compositeVertShader = m_device->createShader(cvd);
+        rhi::ShaderDesc cfd; cfd.stage = rhi::ShaderStage::Fragment;
+        cfd.code = (const uint32_t*)cfc.data(); cfd.codeSize = cfc.size(); cfd.entryPoint = "main";
+        m_compositeFragShader = m_device->createShader(cfd);
+
+        rhi::RenderPassDesc rpd; rpd.debugName = "CompositeRenderPass";
+        rhi::AttachmentDesc ca;
+        ca.format = rhi::Format::B8G8R8A8_SRGB; ca.samples = 1;
+        ca.loadOp = rhi::AttachmentLoadOp::DontCare; ca.storeOp = rhi::AttachmentStoreOp::Store;
+        ca.isPresent = true; ca.isSampled = false;
+        rpd.attachments.push_back(ca);
+        rhi::SubpassDesc sp; sp.colorAttachments = {{0}};
+        rpd.subpasses.push_back(sp);
+        m_compositeRenderPass = m_device->createRenderPass(rpd);
+
+        rhi::PipelineDesc pd;
+        pd.vertexShader   = m_compositeVertShader.get();
+        pd.fragmentShader = m_compositeFragShader.get();
+        pd.renderPass     = m_compositeRenderPass.get();
+        pd.depthStencil.depthTestEnable  = false;
+        pd.depthStencil.depthWriteEnable = false;
+        pd.rasterization.cullMode = rhi::CullMode::None;
+        pd.debugName = "CompositePipeline";
+        m_compositePipeline = m_device->createPipeline(pd);
     }
-    
+
     void createUniformBuffers() {
-        rhi::BufferDesc uboDesc;
-        uboDesc.size = sizeof(SceneUBO);
-        uboDesc.usage = rhi::BufferUsage::UniformBuffer;
-        uboDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
-        uboDesc.debugName = "SceneUBO";
-        m_sceneUBO = m_device->createBuffer(uboDesc);
-        
-        uboDesc.size = sizeof(LightUBO);
-        uboDesc.debugName = "LightUBO";
-        m_lightUBO = m_device->createBuffer(uboDesc);
+        rhi::BufferDesc bd;
+        bd.usage = rhi::BufferUsage::UniformBuffer;
+        bd.memoryUsage = rhi::MemoryUsage::CpuToGpu;
+        bd.size = sizeof(SceneUBO);
+        bd.debugName = "SceneUBO";
+        m_sceneUBO = m_device->createBuffer(bd);
+        bd.size = sizeof(LightUBO);
+        bd.debugName = "LightUBO";
+        m_lightUBO = m_device->createBuffer(bd);
     }
-    
+
     void createSyncObjects() {
-        for (uint32_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+        for (uint32_t i = 0; i < MAX_FRAMES; ++i) {
             m_inFlightFences.push_back(m_device->createFence(true));
-            m_imageAvailableSemaphores.push_back(m_device->createSemaphore());
-            m_renderFinishedSemaphores.push_back(m_device->createSemaphore());
+            m_imageAvailableSems.push_back(m_device->createSemaphore());
+            m_renderFinishedSems.push_back(m_device->createSemaphore());
             m_commandBuffers.push_back(m_device->createCommandBuffer());
         }
     }
-    
-    void updateUniforms() {
-        // Camera
-        Vec3 cameraPos = {4.0f * std::sin(m_time * 0.3f), 3.0f, 4.0f * std::cos(m_time * 0.3f)};
-        
-        // Scene UBO
-        SceneUBO scene;
-        scene.viewPos = {cameraPos.x, cameraPos.y, cameraPos.z, m_time};
-        float amb = m_settings.ambientIntensity;
-        scene.ambientColor = {amb, amb, amb * 1.67f, m_settings.shadowBias};
-        scene.objectColor = {1.0f, 1.0f, 1.0f, m_settings.bloomThreshold};
-        
-        void* sceneData = m_sceneUBO->map();
-        memcpy(sceneData, &scene, sizeof(SceneUBO));
-        m_sceneUBO->unmap();
-        
-        // Light UBO
-        LightUBO lights;
-        lights.numLights = 3;
 
-        float lightTime = m_settings.animateLights ? m_time : 0.0f;
+    // ========================================================================
+    //  ImGui
+    // ========================================================================
 
-        // Directional light (sun) - casts shadows
-        lights.lights[0].position = {-1.0f, -1.0f, -1.0f, 0.0f};
-        lights.lights[0].color = {m_settings.dirLightColor.x, m_settings.dirLightColor.y, m_settings.dirLightColor.z, m_settings.dirLightIntensity};
-        lights.lights[0].params = {0.0f, 0.0f, 0.0f, 0.0f};
-        
-        // Orbiting point light 1 (red)
-        float angle1 = lightTime * 2.0f;
-        lights.lights[1].position = {
-            std::cos(angle1) * 3.0f, 
-            1.0f + std::sin(lightTime) * 0.5f, 
-            std::sin(angle1) * 3.0f, 
-            1.0f
-        };
-        lights.lights[1].color = {m_settings.pl1Color.x, m_settings.pl1Color.y, m_settings.pl1Color.z, m_settings.pl1Intensity};
-        lights.lights[1].params = {5.0f, 0.0f, 0.0f, 0.0f};
-        
-        // Orbiting point light 2 (blue)
-        float angle2 = lightTime * 1.5f + 3.14159f;
-        lights.lights[2].position = {
-            std::cos(angle2) * 2.5f, 
-            0.8f + std::cos(lightTime * 1.2f) * 0.3f, 
-            std::sin(angle2) * 2.5f, 
-            1.0f
-        };
-        lights.lights[2].color = {m_settings.pl2Color.x, m_settings.pl2Color.y, m_settings.pl2Color.z, m_settings.pl2Intensity};
-        lights.lights[2].params = {4.0f, 0.0f, 0.0f, 0.0f};
-        
-        void* lightData = m_lightUBO->map();
-        memcpy(lightData, &lights, sizeof(LightUBO));
-        m_lightUBO->unmap();
-    }
-    
-    Mat4 getLightSpaceMatrix() {
-        // Directional light looking at origin
-        Vec3 lightDir = {-1.0f, -1.0f, -1.0f};
-        Vec3 lightPos = lightDir * -10.0f;
-        Mat4 lightView = lookAt(lightPos, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
-        Mat4 lightProj = ortho(-10.0f, 10.0f, -10.0f, 10.0f, 0.1f, 50.0f);
-        return multiply(lightProj, lightView);
-    }
-    
-    void drawScene(rhi::CommandBuffer* cmd, const Mat4& view, const Mat4& proj, 
-                   const Mat4& lightSpace, bool shadowPass) {
-        // Draw floor
-        if (shadowPass) {
-            ShadowPushConstants pc;
-            pc.lightSpaceMatrix = lightSpace;
-            pc.model = translate({0.0f, -1.0f, 0.0f});
-            cmd->pushConstants(rhi::ShaderStage::Vertex, 0, sizeof(pc), &pc);
-        } else {
-            LightingPushConstants pc;
-            pc.model = translate({0.0f, -1.0f, 0.0f});
-            pc.view = view;
-            pc.projection = proj;
-            pc.lightSpaceMatrix = lightSpace;
-            cmd->pushConstants(rhi::ShaderStage::Vertex, 0, sizeof(pc), &pc);
-        }
-        cmd->drawIndexed(m_planeIndexCount, 1, m_planeIndexOffset, 0, 0);
-        
-        // Draw rotating cubes
-        for (int i = 0; i < 3; ++i) {
-            float angle = m_time + i * 2.0944f;
-            float x = std::cos(angle) * 2.0f;
-            float z = std::sin(angle) * 2.0f;
-            
-            Mat4 model = multiply(
-                translate({x, 0.0f, z}),
-                multiply(rotateY(m_time * (1.0f + i * 0.3f)), 
-                         rotateX(m_time * 0.5f * (i + 1)))
-            );
-            
-            if (shadowPass) {
-                ShadowPushConstants pc;
-                pc.lightSpaceMatrix = lightSpace;
-                pc.model = model;
-                cmd->pushConstants(rhi::ShaderStage::Vertex, 0, sizeof(pc), &pc);
-            } else {
-                LightingPushConstants pc;
-                pc.model = model;
-                pc.view = view;
-                pc.projection = proj;
-                pc.lightSpaceMatrix = lightSpace;
-                cmd->pushConstants(rhi::ShaderStage::Vertex, 0, sizeof(pc), &pc);
-            }
-            cmd->drawIndexed(m_cubeIndexCount, 1, m_cubeIndexOffset, 0, 0);
-        }
-        
-        // Draw central sphere
-        Mat4 sphereModel = multiply(
-            translate({0.0f, 0.5f, 0.0f}),
-            scale({1.5f, 1.5f, 1.5f})
-        );
-        
-        if (shadowPass) {
-            ShadowPushConstants pc;
-            pc.lightSpaceMatrix = lightSpace;
-            pc.model = sphereModel;
-            cmd->pushConstants(rhi::ShaderStage::Vertex, 0, sizeof(pc), &pc);
-        } else {
-            LightingPushConstants pc;
-            pc.model = sphereModel;
-            pc.view = view;
-            pc.projection = proj;
-            pc.lightSpaceMatrix = lightSpace;
-            cmd->pushConstants(rhi::ShaderStage::Vertex, 0, sizeof(pc), &pc);
-        }
-        cmd->drawIndexed(m_sphereIndexCount, 1, m_sphereIndexOffset, 0, 0);
-    }
-    
-    void recordCommandBuffer(rhi::CommandBuffer* cmd, uint32_t imageIndex) {
-        static uint32_t s_frameCount = 0;
-        bool logThisFrame = (s_frameCount == 0); // only log the first frame in detail
-        ++s_frameCount;
-
-        if (logThisFrame) std::cout << "[Frame 0] Recording command buffer, imageIndex=" << imageIndex << std::endl;
-
-        cmd->begin();
-        
-        auto extent = m_swapchain->getExtent();
-        float aspect = static_cast<float>(extent.width) / extent.height;
-        
-        Vec3 cameraPos = {4.0f * std::sin(m_time * 0.3f), 3.0f, 4.0f * std::cos(m_time * 0.3f)};
-        Mat4 view = lookAt(cameraPos, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f});
-        Mat4 proj = perspective(0.785f, aspect, 0.1f, 100.0f);
-        Mat4 lightSpace = getLightSpaceMatrix();
-        
-        // Bind geometry
-        cmd->bindVertexBuffer(m_vertexBuffer.get());
-        cmd->bindIndexBuffer(m_indexBuffer.get(), rhi::IndexType::Uint32);
-        
-        // ========================================
-        // Pass 1: Shadow Map
-        // ========================================
-        if (logThisFrame) std::cout << "[Frame 0] Pass 1: Shadow Map" << std::endl;
-        rhi::ClearDepthStencilValue depthClear{1.0f, 0};
-        cmd->beginRenderPass(m_shadowRenderPass.get(), {m_shadowMap.get()}, nullptr,
-                            {}, &depthClear);
-        if (m_settings.shadowsEnabled) {
-            cmd->setViewport(0, 0, static_cast<float>(SHADOW_MAP_SIZE), static_cast<float>(SHADOW_MAP_SIZE), 0.0f, 1.0f);
-            cmd->setScissor(0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-            cmd->bindPipeline(m_shadowPipeline.get());
-            drawScene(cmd, view, proj, lightSpace, true);
-        }
-        cmd->endRenderPass();
-        if (logThisFrame) std::cout << "[Frame 0] Pass 1: done" << std::endl;
-        
-        // ========================================
-        // Pass 2: Lighting (HDR)
-        // ========================================
-        if (logThisFrame) std::cout << "[Frame 0] Pass 2: Lighting (HDR)" << std::endl;
-        std::vector<rhi::Texture*> lightingAttachments = {m_hdrColorBuffer.get(), m_brightBuffer.get()};
-        std::vector<rhi::ClearColorValue> lightingClearColors = {{0.02f, 0.02f, 0.03f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}};
-        cmd->beginRenderPass(m_lightingRenderPass.get(), lightingAttachments, m_depthBuffer.get(),
-                            lightingClearColors, &depthClear);
-        cmd->setViewport(0, 0, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f);
-        cmd->setScissor(0, 0, extent.width, extent.height);
-        cmd->bindPipeline(m_lightingPipeline.get());
-        
-        // Bind shadow map and UBOs
-        cmd->bindTexture(0, 0, m_shadowMap.get(), m_shadowSampler.get());
-        cmd->bindUniformBuffer(0, 1, m_sceneUBO.get());
-        cmd->bindUniformBuffer(0, 2, m_lightUBO.get());
-        
-        drawScene(cmd, view, proj, lightSpace, false);
-        
-        cmd->endRenderPass();
-        if (logThisFrame) std::cout << "[Frame 0] Pass 2: done" << std::endl;
-        
-        // ========================================
-        // Pass 3 & 4: Blur (only when bloom is enabled)
-        // ========================================
-        if (m_settings.bloomEnabled) {
-            if (logThisFrame) std::cout << "[Frame 0] Pass 3: Blur (Horizontal)" << std::endl;
-            cmd->beginRenderPass(m_blurRenderPass.get(), {m_blurBufferA.get()}, nullptr,
-                                {}, nullptr);
-            cmd->setViewport(0, 0, static_cast<float>(extent.width / 2), static_cast<float>(extent.height / 2), 0.0f, 1.0f);
-            cmd->setScissor(0, 0, extent.width / 2, extent.height / 2);
-            cmd->bindPipeline(m_blurPipeline.get());
-            cmd->bindTexture(0, 0, m_brightBuffer.get(), m_linearSampler.get());
-
-            BlurPushConstants blurPC;
-            blurPC.directionX = 1.0f;
-            blurPC.directionY = 0.0f;
-            blurPC.blurScale = m_settings.blurScale;
-            cmd->pushConstants(rhi::ShaderStage::Fragment, 0, sizeof(blurPC), &blurPC);
-
-            cmd->draw(3, 1, 0, 0);
-            cmd->endRenderPass();
-            if (logThisFrame) std::cout << "[Frame 0] Pass 3: done" << std::endl;
-
-            if (logThisFrame) std::cout << "[Frame 0] Pass 4: Blur (Vertical)" << std::endl;
-            cmd->beginRenderPass(m_blurRenderPass.get(), {m_blurBufferB.get()}, nullptr,
-                                {}, nullptr);
-            cmd->setViewport(0, 0, static_cast<float>(extent.width / 2), static_cast<float>(extent.height / 2), 0.0f, 1.0f);
-            cmd->setScissor(0, 0, extent.width / 2, extent.height / 2);
-            cmd->bindPipeline(m_blurPipeline.get());
-            cmd->bindTexture(0, 0, m_blurBufferA.get(), m_linearSampler.get());
-
-            blurPC.directionX = 0.0f;
-            blurPC.directionY = 1.0f;
-            cmd->pushConstants(rhi::ShaderStage::Fragment, 0, sizeof(blurPC), &blurPC);
-
-            cmd->draw(3, 1, 0, 0);
-            cmd->endRenderPass();
-            if (logThisFrame) std::cout << "[Frame 0] Pass 4: done" << std::endl;
-        }
-        
-        // ========================================
-        // Pass 5: Composite to swapchain
-        // ========================================
-        if (logThisFrame) std::cout << "[Frame 0] Pass 5: Composite to swapchain" << std::endl;
-        cmd->beginRenderPass(m_compositeRenderPass.get(), 
-                            {m_swapchain->getTexture(imageIndex)}, nullptr,
-                            {}, nullptr);
-        cmd->setViewport(0, 0, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f);
-        cmd->setScissor(0, 0, extent.width, extent.height);
-        cmd->bindPipeline(m_compositePipeline.get());
-        cmd->bindTexture(0, 0, m_hdrColorBuffer.get(), m_linearSampler.get());
-        cmd->bindTexture(0, 1, m_blurBufferB.get(), m_linearSampler.get());
-        
-        CompositePushConstants compPC;
-        compPC.bloomIntensity = m_settings.bloomEnabled ? m_settings.bloomIntensity : 0.0f;
-        compPC.exposure = m_settings.exposure;
-        compPC.gamma = m_settings.gamma;
-        cmd->pushConstants(rhi::ShaderStage::Fragment, 0, sizeof(compPC), &compPC);
-        
-        cmd->draw(3, 1, 0, 0);
-
-        // Render ImGui on top of the swapchain image (still inside composite render pass)
-        ImGui_ImplVulkan_RenderDrawData(
-            ImGui::GetDrawData(),
-            static_cast<rhi::vulkan::VulkanCommandBuffer*>(cmd)->getHandle()
-        );
-
-        cmd->endRenderPass();
-        if (logThisFrame) std::cout << "[Frame 0] Pass 5: done" << std::endl;
-        
-        cmd->end();
-        if (logThisFrame) std::cout << "[Frame 0] Command buffer recorded successfully" << std::endl;
-    }
-    
     void initImGui() {
         auto* vkDev = static_cast<rhi::vulkan::VulkanDevice*>(m_device.get());
         auto* vkRP  = static_cast<rhi::vulkan::VulkanRenderPass*>(m_compositeRenderPass.get());
 
-        VkDescriptorPoolSize poolSize{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, IMGUI_IMPL_VULKAN_MINIMUM_IMAGE_SAMPLER_POOL_SIZE };
-        VkDescriptorPoolCreateInfo poolInfo{};
-        poolInfo.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        poolInfo.flags         = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-        poolInfo.maxSets       = IMGUI_IMPL_VULKAN_MINIMUM_IMAGE_SAMPLER_POOL_SIZE;
-        poolInfo.poolSizeCount = 1;
-        poolInfo.pPoolSizes    = &poolSize;
-        vkCreateDescriptorPool(vkDev->getDevice(), &poolInfo, nullptr, &m_imguiDescriptorPool);
+        VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                IMGUI_IMPL_VULKAN_MINIMUM_IMAGE_SAMPLER_POOL_SIZE};
+        VkDescriptorPoolCreateInfo pi{};
+        pi.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        pi.flags         = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+        pi.maxSets       = IMGUI_IMPL_VULKAN_MINIMUM_IMAGE_SAMPLER_POOL_SIZE;
+        pi.poolSizeCount = 1;
+        pi.pPoolSizes    = &ps;
+        vkCreateDescriptorPool(vkDev->getDevice(), &pi, nullptr, &m_imguiPool);
 
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
         ImGui::StyleColorsDark();
-
         ImGui_ImplGlfw_InitForVulkan(m_window, true);
 
-        ImGui_ImplVulkan_InitInfo initInfo{};
-        initInfo.ApiVersion       = VK_API_VERSION_1_2;
-        initInfo.Instance         = vkDev->getInstance();
-        initInfo.PhysicalDevice   = vkDev->getPhysicalDevice();
-        initInfo.Device           = vkDev->getDevice();
-        initInfo.QueueFamily      = static_cast<uint32_t>(vkDev->getQueueFamilyIndices().graphics);
-        initInfo.Queue            = vkDev->getGraphicsQueue();
-        initInfo.DescriptorPool   = m_imguiDescriptorPool;
-        initInfo.MinImageCount    = 2;
-        initInfo.ImageCount       = m_swapchain->getImageCount();
-        initInfo.PipelineInfoMain.RenderPass = vkRP->getHandle();
-        ImGui_ImplVulkan_Init(&initInfo);
+        ImGui_ImplVulkan_InitInfo ii{};
+        ii.ApiVersion     = VK_API_VERSION_1_2;
+        ii.Instance       = vkDev->getInstance();
+        ii.PhysicalDevice = vkDev->getPhysicalDevice();
+        ii.Device         = vkDev->getDevice();
+        ii.QueueFamily    = static_cast<uint32_t>(vkDev->getQueueFamilyIndices().graphics);
+        ii.Queue          = vkDev->getGraphicsQueue();
+        ii.DescriptorPool = m_imguiPool;
+        ii.MinImageCount  = 2;
+        ii.ImageCount     = m_swapchain->getImageCount();
+        ii.PipelineInfoMain.RenderPass = vkRP->getHandle();
+        ImGui_ImplVulkan_Init(&ii);
     }
 
     void cleanupImGui() {
@@ -1135,188 +713,499 @@ private:
         ImGui_ImplVulkan_Shutdown();
         ImGui_ImplGlfw_Shutdown();
         ImGui::DestroyContext();
-        vkDestroyDescriptorPool(vkDev->getDevice(), m_imguiDescriptorPool, nullptr);
-        m_imguiDescriptorPool = VK_NULL_HANDLE;
+        vkDestroyDescriptorPool(vkDev->getDevice(), m_imguiPool, nullptr);
+        m_imguiPool = VK_NULL_HANDLE;
     }
 
-    void buildImGuiWindow() {
+    // ========================================================================
+    //  Per-frame helpers
+    // ========================================================================
+
+    // Free-fly camera: returns current position
+    Vec3 cameraPosition() const { return m_camPos; }
+
+    // Camera forward/right/up from yaw+pitch
+    Vec3 camForward() const {
+        return Vec3{
+            std::cos(m_camPitch) * std::sin(m_camYaw),
+            std::sin(m_camPitch),
+            std::cos(m_camPitch) * std::cos(m_camYaw)
+        }.normalized();
+    }
+    Vec3 camRight() const {
+        return cross({0,1,0}, camForward()).normalized();
+    }
+
+    Mat4 buildView() const {
+        Vec3 fwd = camForward();
+        return lookAt(m_camPos, m_camPos + fwd, {0,1,0});
+    }
+
+    // Update free-fly camera each frame
+    void updateCamera(float dt) {
+        if (ImGui::GetIO().WantCaptureKeyboard) return;
+
+        Vec3 fwd   = camForward();
+        Vec3 right = camRight();
+        float speed = m_camSpeed * dt;
+        // Holding Shift doubles speed
+        if (glfwGetKey(m_window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) speed *= 3.f;
+
+        if (glfwGetKey(m_window, GLFW_KEY_W) == GLFW_PRESS) m_camPos += fwd   * speed;
+        if (glfwGetKey(m_window, GLFW_KEY_S) == GLFW_PRESS) m_camPos -= fwd   * speed;
+        if (glfwGetKey(m_window, GLFW_KEY_D) == GLFW_PRESS) m_camPos += right * speed;
+        if (glfwGetKey(m_window, GLFW_KEY_A) == GLFW_PRESS) m_camPos -= right * speed;
+        if (glfwGetKey(m_window, GLFW_KEY_SPACE) == GLFW_PRESS) m_camPos.y += speed;
+        if (glfwGetKey(m_window, GLFW_KEY_C)     == GLFW_PRESS) m_camPos.y -= speed;
+
+        // Mouse look – only while right mouse button is held
+        bool rmbNow = glfwGetMouseButton(m_window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
+        double mx, my;
+        glfwGetCursorPos(m_window, &mx, &my);
+        if (rmbNow) {
+            if (!m_rmb) {
+                // Button just pressed – capture cursor and record position
+                glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                m_prevMouseX = mx;
+                m_prevMouseY = my;
+            } else {
+                double dx = mx - m_prevMouseX;
+                double dy = my - m_prevMouseY;
+                m_camYaw   -= static_cast<float>(dx) * m_mouseSens;
+                m_camPitch -= static_cast<float>(dy) * m_mouseSens;
+                // Clamp pitch to avoid gimbal lock
+                const float maxPitch = 89.f * DEG2RAD;
+                if (m_camPitch >  maxPitch) m_camPitch =  maxPitch;
+                if (m_camPitch < -maxPitch) m_camPitch = -maxPitch;
+            }
+            m_prevMouseX = mx;
+            m_prevMouseY = my;
+        } else if (m_rmb) {
+            glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+        }
+        m_rmb = rmbNow;
+    }
+
+    Mat4 getLightSpaceMatrix() const {
+        Vec3 lp = Vec3{-1,-1,-1} * -10.f;
+        return multiply(ortho(-10.f,10.f,-10.f,10.f,0.1f,50.f),
+                        lookAt(lp, {0,0,0}, {0,1,0}));
+    }
+
+    void updateUniforms() {
+        Vec3 cam = m_camPos;
+
+        SceneUBO su;
+        su.viewPos      = {cam.x, cam.y, cam.z, m_time};
+        float amb       = m_settings.ambientIntensity;
+        su.ambientColor = {amb, amb, amb*1.67f, m_settings.shadowBias};
+        su.objectColor  = {1.f, 1.f, 1.f, m_settings.bloomThreshold};
+        void* p = m_sceneUBO->map();
+        memcpy(p, &su, sizeof(su));
+        m_sceneUBO->unmap();
+
+        LightUBO lu; lu.numLights = 3;
+        float lt = m_settings.animateLights ? m_time : 0.f;
+        lu.lights[0].position = {-1,-1,-1, 0};
+        lu.lights[0].color    = {m_settings.dirLightColor.x,m_settings.dirLightColor.y,
+                                  m_settings.dirLightColor.z,m_settings.dirLightIntensity};
+        lu.lights[0].params   = {0,0,0,0};
+        float a1 = lt*2.f;
+        lu.lights[1].position = {std::cos(a1)*3.f,1.f+std::sin(lt)*0.5f,std::sin(a1)*3.f,1};
+        lu.lights[1].color    = {m_settings.pl1Color.x,m_settings.pl1Color.y,
+                                  m_settings.pl1Color.z,m_settings.pl1Intensity};
+        lu.lights[1].params   = {5,0,0,0};
+        float a2 = lt*1.5f+PI;
+        lu.lights[2].position = {std::cos(a2)*2.5f,0.8f+std::cos(lt*1.2f)*0.3f,
+                                  std::sin(a2)*2.5f,1};
+        lu.lights[2].color    = {m_settings.pl2Color.x,m_settings.pl2Color.y,
+                                  m_settings.pl2Color.z,m_settings.pl2Intensity};
+        lu.lights[2].params   = {4,0,0,0};
+        void* lp = m_lightUBO->map();
+        memcpy(lp, &lu, sizeof(lu));
+        m_lightUBO->unmap();
+    }
+
+    // ========================================================================
+    //  Scene rendering (iterates scene objects)
+    // ========================================================================
+
+    void drawSceneObjects(rhi::CommandBuffer* cmd,
+                          const Mat4& view, const Mat4& proj,
+                          const Mat4& lightSpace, bool shadowPass) {
+        Mat4 viewProj = multiply(proj, view);
+        for (const auto& obj : m_scene.objects) {
+            if (!obj.visible) continue;
+            Mat4 model = obj.transform.toMatrix();
+            if (shadowPass) {
+                ShadowPushConstants spc;
+                spc.lightSpaceMatrix = lightSpace;
+                spc.model            = model;
+                cmd->pushConstants(rhi::ShaderStage::Vertex, 0, sizeof(spc), &spc);
+            } else {
+                LightingPushConstants lpc;
+                lpc.model            = model;
+                lpc.viewProj         = viewProj;
+                lpc.lightSpaceMatrix = lightSpace;
+                lpc.objectColor      = {obj.material.color.x,
+                                        obj.material.color.y,
+                                        obj.material.color.z, 1.f};
+                // Both stages: vertex reads model/viewProj/lightSpace, fragment reads objectColor
+                cmd->pushConstants(rhi::ShaderStage::Vertex | rhi::ShaderStage::Fragment,
+                                   0, sizeof(lpc), &lpc);
+            }
+            cmd->drawIndexed(obj.mesh.indexCount, 1, obj.mesh.indexOffset, 0, 0);
+        }
+    }
+
+    // ========================================================================
+    //  Command buffer recording
+    // ========================================================================
+
+    void recordCommandBuffer(rhi::CommandBuffer* cmd, uint32_t imageIndex) {
+        cmd->begin();
+        auto ext  = m_swapchain->getExtent();
+        float asp = (float)ext.width / (float)ext.height;
+        Vec3  cam = m_camPos;
+        Mat4  view= buildView();
+        Mat4  proj= perspective(0.785f, asp, 0.1f, 100.f);
+        Mat4  ls  = getLightSpaceMatrix();
+
+        cmd->bindVertexBuffer(m_vertexBuffer.get());
+        cmd->bindIndexBuffer(m_indexBuffer.get(), rhi::IndexType::Uint32);
+
+        // Pass 1: Shadow
+        rhi::ClearDepthStencilValue dc{1.f, 0};
+        cmd->beginRenderPass(m_shadowRenderPass.get(), {m_shadowMap.get()}, nullptr, {}, &dc);
+        if (m_settings.shadowsEnabled) {
+            cmd->setViewport(0,0,(float)SHADOW_MAP_SIZE,(float)SHADOW_MAP_SIZE,0.f,1.f);
+            cmd->setScissor(0,0,SHADOW_MAP_SIZE,SHADOW_MAP_SIZE);
+            cmd->bindPipeline(m_shadowPipeline.get());
+            drawSceneObjects(cmd, view, proj, ls, true);
+        }
+        cmd->endRenderPass();
+
+        // Pass 2: Lighting (HDR)
+        std::vector<rhi::Texture*>        lca = {m_hdrColorBuffer.get(), m_brightBuffer.get()};
+        std::vector<rhi::ClearColorValue> lcc = {{0.02f,0.02f,0.03f,1.f},{0,0,0,1.f}};
+        cmd->beginRenderPass(m_lightingRenderPass.get(), lca, m_depthBuffer.get(), lcc, &dc);
+        cmd->setViewport(0,0,(float)ext.width,(float)ext.height,0.f,1.f);
+        cmd->setScissor(0,0,ext.width,ext.height);
+        cmd->bindPipeline(m_lightingPipeline.get());
+        cmd->bindTexture(0,0,m_shadowMap.get(),  m_shadowSampler.get());
+        cmd->bindUniformBuffer(0,1,m_sceneUBO.get());
+        cmd->bindUniformBuffer(0,2,m_lightUBO.get());
+        drawSceneObjects(cmd, view, proj, ls, false);
+        cmd->endRenderPass();
+
+        // Passes 3 & 4: Blur (ping-pong)
+        if (m_settings.bloomEnabled) {
+            BlurPushConstants bpc;
+            bpc.blurScale = m_settings.blurScale;
+
+            cmd->beginRenderPass(m_blurRenderPass.get(), {m_blurBufferA.get()}, nullptr, {}, nullptr);
+            cmd->setViewport(0,0,(float)ext.width/2,(float)ext.height/2,0.f,1.f);
+            cmd->setScissor(0,0,ext.width/2,ext.height/2);
+            cmd->bindPipeline(m_blurPipeline.get());
+            cmd->bindTexture(0,0,m_brightBuffer.get(), m_linearSampler.get());
+            bpc.directionX=1.f; bpc.directionY=0.f;
+            cmd->pushConstants(rhi::ShaderStage::Fragment,0,sizeof(bpc),&bpc);
+            cmd->draw(3,1,0,0);
+            cmd->endRenderPass();
+
+            cmd->beginRenderPass(m_blurRenderPass.get(), {m_blurBufferB.get()}, nullptr, {}, nullptr);
+            cmd->setViewport(0,0,(float)ext.width/2,(float)ext.height/2,0.f,1.f);
+            cmd->setScissor(0,0,ext.width/2,ext.height/2);
+            cmd->bindPipeline(m_blurPipeline.get());
+            cmd->bindTexture(0,0,m_blurBufferA.get(), m_linearSampler.get());
+            bpc.directionX=0.f; bpc.directionY=1.f;
+            cmd->pushConstants(rhi::ShaderStage::Fragment,0,sizeof(bpc),&bpc);
+            cmd->draw(3,1,0,0);
+            cmd->endRenderPass();
+        }
+
+        // Pass 5: Composite → swapchain (+ ImGui on top)
+        cmd->beginRenderPass(m_compositeRenderPass.get(),
+                             {m_swapchain->getTexture(imageIndex)}, nullptr, {}, nullptr);
+        cmd->setViewport(0,0,(float)ext.width,(float)ext.height,0.f,1.f);
+        cmd->setScissor(0,0,ext.width,ext.height);
+        cmd->bindPipeline(m_compositePipeline.get());
+        cmd->bindTexture(0,0,m_hdrColorBuffer.get(), m_linearSampler.get());
+        cmd->bindTexture(0,1,m_blurBufferB.get(),    m_linearSampler.get());
+        CompositePushConstants cpc;
+        cpc.bloomIntensity = m_settings.bloomEnabled ? m_settings.bloomIntensity : 0.f;
+        cpc.exposure       = m_settings.exposure;
+        cpc.gamma          = m_settings.gamma;
+        cmd->pushConstants(rhi::ShaderStage::Fragment,0,sizeof(cpc),&cpc);
+        cmd->draw(3,1,0,0);
+
+        ImGui_ImplVulkan_RenderDrawData(
+            ImGui::GetDrawData(),
+            static_cast<rhi::vulkan::VulkanCommandBuffer*>(cmd)->getHandle());
+
+        cmd->endRenderPass();
+        cmd->end();
+    }
+
+    // ========================================================================
+    //  ImGui panels
+    // ========================================================================
+
+    void buildImGui(float screenW, float screenH, const Mat4& view, const Mat4& proj) {
         ImGui_ImplVulkan_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        ImGui::SetNextWindowPos({10.0f, 10.0f}, ImGuiCond_Once);
-        ImGui::SetNextWindowSize({310.0f, 0.0f}, ImGuiCond_Once);
-        ImGui::Begin("Advanced Lighting");
-
-        if (ImGui::CollapsingHeader("Bloom", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::Checkbox("Enable##bloom", &m_settings.bloomEnabled);
-            ImGui::BeginDisabled(!m_settings.bloomEnabled);
-            ImGui::SliderFloat("Threshold",        &m_settings.bloomThreshold,  0.0f, 2.0f);
-            ImGui::SliderFloat("Intensity##bloom", &m_settings.bloomIntensity,  0.0f, 2.0f);
-            ImGui::SliderFloat("Blur Scale",       &m_settings.blurScale,       0.1f, 4.0f);
-            ImGui::EndDisabled();
+        // Scene hierarchy
+        ImGui::SetNextWindowPos ({10.f, 10.f},  ImGuiCond_Once);
+        ImGui::SetNextWindowSize({230.f, 0.f},   ImGuiCond_Once);
+        ImGui::Begin("Scene");
+        ImGui::Text("Objects (%d)", (int)m_scene.objects.size());
+        ImGui::Separator();
+        for (int i = 0; i < (int)m_scene.objects.size(); ++i) {
+            bool sel = (m_scene.selected == i);
+            ImGui::PushID(i);
+            if (ImGui::Selectable(m_scene.objects[i].name.c_str(), sel)) {
+                m_scene.selected = sel ? -1 : i;
+                m_gizmo.isDragging = false;
+            }
+            ImGui::PopID();
         }
+        ImGui::End();
 
-        if (ImGui::CollapsingHeader("Tone Mapping", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::SliderFloat("Exposure", &m_settings.exposure, 0.1f, 5.0f);
-            ImGui::SliderFloat("Gamma",    &m_settings.gamma,    1.0f, 3.0f);
-        }
-
-        if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::Checkbox("Enable##shadows", &m_settings.shadowsEnabled);
-            ImGui::BeginDisabled(!m_settings.shadowsEnabled);
-            ImGui::SliderFloat("Bias", &m_settings.shadowBias, 0.0001f, 0.01f, "%.4f");
-            ImGui::EndDisabled();
-        }
-
-        if (ImGui::CollapsingHeader("Lights")) {
-            ImGui::Checkbox("Animate",  &m_settings.animateLights);
-            ImGui::SliderFloat("Ambient", &m_settings.ambientIntensity, 0.0f, 0.2f);
+        // Inspector
+        ImGui::SetNextWindowPos ({10.f, 200.f}, ImGuiCond_Once);
+        ImGui::SetNextWindowSize({230.f, 0.f},   ImGuiCond_Once);
+        ImGui::Begin("Inspector");
+        if (m_scene.selected >= 0 && m_scene.selected < (int)m_scene.objects.size()) {
+            auto& obj = m_scene.objects[m_scene.selected];
+            ImGui::Text("%s", obj.name.c_str());
             ImGui::Separator();
-            ImGui::Text("Directional Light");
-            ImGui::ColorEdit3("Color##dir",     &m_settings.dirLightColor.x);
-            ImGui::SliderFloat("Intensity##dir", &m_settings.dirLightIntensity, 0.0f, 10.0f);
+
+            // Gizmo mode selector
+            const char* modes[] = {"Translate (T)", "Rotate (R)", "Scale (S)"};
+            int modeIdx = (int)m_gizmo.mode;
+            if (ImGui::Combo("Gizmo##mode", &modeIdx, modes, 3))
+                m_gizmo.mode = (GizmoMode)modeIdx;
+            ImGui::Separator();
+
+            if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
+                ImGui::DragFloat3("Position", &obj.transform.position.x, 0.01f);
+                ImGui::DragFloat3("Rotation", &obj.transform.eulerDeg.x, 0.5f);
+                ImGui::DragFloat3("Scale",    &obj.transform.scale.x,    0.01f, 0.001f, 100.f);
+            }
+            if (ImGui::CollapsingHeader("Material")) {
+                ImGui::ColorEdit3("Color",     &obj.material.color.x);
+                ImGui::SliderFloat("Metallic",  &obj.material.metallic,  0.f, 1.f);
+                ImGui::SliderFloat("Roughness", &obj.material.roughness, 0.f, 1.f);
+            }
+        } else {
+            ImGui::TextDisabled("(nothing selected – click an object)");
+        }
+        ImGui::End();
+
+        // Rendering settings
+        ImGui::SetNextWindowPos ({screenW - 320.f, 10.f}, ImGuiCond_Once);
+        ImGui::SetNextWindowSize({310.f, 0.f},             ImGuiCond_Once);
+        ImGui::Begin("Rendering");
+        if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::TextDisabled("RMB + drag: look");
+            ImGui::TextDisabled("WASD: move   Space/C: up/down");
+            ImGui::TextDisabled("Shift: fast");
+            ImGui::SliderFloat("Speed", &m_camSpeed, 0.5f, 50.f);
+            ImGui::SliderFloat("Sensitivity", &m_mouseSens, 0.0005f, 0.005f, "%.4f");
+        }
+        if (ImGui::CollapsingHeader("Bloom", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::Checkbox("Enable##b",        &m_settings.bloomEnabled);
+            ImGui::BeginDisabled(!m_settings.bloomEnabled);
+            ImGui::SliderFloat("Threshold",     &m_settings.bloomThreshold,  0.f,  2.f);
+            ImGui::SliderFloat("Intensity##b",  &m_settings.bloomIntensity,  0.f,  2.f);
+            ImGui::SliderFloat("Blur Scale",    &m_settings.blurScale,       0.1f, 4.f);
+            ImGui::EndDisabled();
+        }
+        if (ImGui::CollapsingHeader("Tone Mapping", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::SliderFloat("Exposure",      &m_settings.exposure, 0.1f, 5.f);
+            ImGui::SliderFloat("Gamma",         &m_settings.gamma,    1.f,  3.f);
+        }
+        if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::Checkbox("Enable##s",        &m_settings.shadowsEnabled);
+            ImGui::BeginDisabled(!m_settings.shadowsEnabled);
+            ImGui::SliderFloat("Bias",          &m_settings.shadowBias, 0.0001f, 0.01f, "%.4f");
+            ImGui::EndDisabled();
+        }
+        if (ImGui::CollapsingHeader("Lights")) {
+            ImGui::Checkbox("Animate Objects",  &m_settings.animateObjects);
+            ImGui::Checkbox("Animate",          &m_settings.animateLights);
+            ImGui::SliderFloat("Ambient",       &m_settings.ambientIntensity, 0.f, 0.2f);
+            ImGui::Separator();
+            ImGui::Text("Directional");
+            ImGui::ColorEdit3("Color##d",       &m_settings.dirLightColor.x);
+            ImGui::SliderFloat("Intensity##d",  &m_settings.dirLightIntensity, 0.f, 10.f);
             ImGui::Separator();
             ImGui::Text("Point Light 1");
-            ImGui::ColorEdit3("Color##pl1",     &m_settings.pl1Color.x);
-            ImGui::SliderFloat("Intensity##pl1", &m_settings.pl1Intensity, 0.0f, 10.0f);
+            ImGui::ColorEdit3("Color##1",       &m_settings.pl1Color.x);
+            ImGui::SliderFloat("Intensity##1",  &m_settings.pl1Intensity, 0.f, 10.f);
             ImGui::Separator();
             ImGui::Text("Point Light 2");
-            ImGui::ColorEdit3("Color##pl2",     &m_settings.pl2Color.x);
-            ImGui::SliderFloat("Intensity##pl2", &m_settings.pl2Intensity, 0.0f, 10.0f);
+            ImGui::ColorEdit3("Color##2",       &m_settings.pl2Color.x);
+            ImGui::SliderFloat("Intensity##2",  &m_settings.pl2Intensity, 0.f, 10.f);
+        }
+        ImGui::End();
+
+        // Gizmo overlay (drawn into ImGui foreground draw list)
+        if (m_scene.selected >= 0 && m_scene.selected < (int)m_scene.objects.size()) {
+            m_gizmo.render(m_scene.objects[m_scene.selected],
+                           m_camPos, view, proj, screenW, screenH);
         }
 
-        ImGui::End();
         ImGui::Render();
     }
 
+    // ========================================================================
+    //  Main loop
+    // ========================================================================
+
     void mainLoop() {
         auto lastTime = std::chrono::high_resolution_clock::now();
-        
         while (!glfwWindowShouldClose(m_window)) {
             glfwPollEvents();
-            
-            auto currentTime = std::chrono::high_resolution_clock::now();
-            float deltaTime = std::chrono::duration<float>(currentTime - lastTime).count();
-            lastTime = currentTime;
-            m_time += deltaTime;
-            
-            buildImGuiWindow();
+            auto now = std::chrono::high_resolution_clock::now();
+            float dt = std::chrono::duration<float>(now - lastTime).count();
+            lastTime = now;
+            m_time  += dt;
+
+            updateCamera(dt);
+
+            // Update mouse button state
+            bool lmbNow   = glfwGetMouseButton(m_window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+            m_lmbJustDown = lmbNow && !m_prevLMB;
+            m_lmbDown     = lmbNow;
+            m_prevLMB     = lmbNow;
+
+            auto  ext = m_swapchain->getExtent();
+            float sw  = (float)ext.width;
+            float sh  = (float)ext.height;
+            Vec3  cam = m_camPos;
+            Mat4  view= buildView();
+            Mat4  proj= perspective(0.785f, sw/sh, 0.1f, 100.f);
+
+            // Gizmo interaction for selected object
+            if (m_scene.selected >= 0 && m_scene.selected < (int)m_scene.objects.size()) {
+                double mx, my;
+                glfwGetCursorPos(m_window, &mx, &my);
+                m_gizmo.update(mx, my, m_lmbDown, m_lmbJustDown,
+                               ImGui::GetIO().WantCaptureMouse,
+                               m_scene.objects[m_scene.selected],
+                               cam, view, proj, sw, sh);
+            }
+
+            // Click-to-select (only when gizmo didn't grab the click)
+            if (m_lmbJustDown && !m_gizmo.isDragging && !ImGui::GetIO().WantCaptureMouse) {
+                double mx, my;
+                glfwGetCursorPos(m_window, &mx, &my);
+                Vec3 ray = screenToWorldRay((float)mx, (float)my, sw, sh, view, proj);
+                int  hit = m_scene.pickObject(cam, ray);
+                m_scene.selected = hit; // -1 if nothing hit = deselect
+            }
+
+            // Animate cube objects (indices 1,2,3 in the scene)
+            if (m_settings.animateObjects) {
+                for (int i = 0; i < 3; ++i) {
+                    // objects: 0=Floor, 1,2,3=Cubes, 4=Sphere
+                    auto& obj = m_scene.objects[1 + i];
+                    float baseAngle = i * (2.f * PI / 3.f);
+                    float angle = baseAngle + m_time * 0.8f;
+                    obj.transform.position = { std::cos(angle) * 2.f, 0.f, std::sin(angle) * 2.f };
+                    obj.transform.eulerDeg = { 0.f, angle * RAD2DEG, 0.f };
+                }
+            }
+
+            buildImGui(sw, sh, view, proj);
             drawFrame();
         }
-        
         m_device->waitIdle();
     }
-    
-    void drawFrame() {
-        static uint32_t s_drawFrameCount = 0;
-        bool logThisFrame = (s_drawFrameCount == 0);
-        ++s_drawFrameCount;
 
-        if (logThisFrame) std::cout << "[drawFrame] Waiting for fence, frame=" << m_currentFrame << std::endl;
+    // ========================================================================
+    //  Draw frame
+    // ========================================================================
+
+    void drawFrame() {
         m_device->waitForFence(m_inFlightFences[m_currentFrame].get());
-        
-        int32_t imageIndex = m_swapchain->acquireNextImage(
-            m_imageAvailableSemaphores[m_currentFrame].get());
-        if (logThisFrame) std::cout << "[drawFrame] acquireNextImage -> imageIndex=" << imageIndex << std::endl;
-        
-        if (imageIndex < 0 || m_swapchain->needsRecreation() || m_framebufferResized) {
+        int32_t imgIdx = m_swapchain->acquireNextImage(m_imageAvailableSems[m_currentFrame].get());
+        if (imgIdx < 0 || m_swapchain->needsRecreation() || m_framebufferResized) {
             m_framebufferResized = false;
             recreateSwapchain();
             return;
         }
-        
         m_device->resetFence(m_inFlightFences[m_currentFrame].get());
-        
         updateUniforms();
-        
         auto* cmd = m_commandBuffers[m_currentFrame].get();
         cmd->reset();
-        recordCommandBuffer(cmd, static_cast<uint32_t>(imageIndex));
-        
-        std::vector<rhi::Semaphore*> waitSems = {m_imageAvailableSemaphores[m_currentFrame].get()};
-        std::vector<rhi::Semaphore*> signalSems = {m_renderFinishedSemaphores[m_currentFrame].get()};
-        if (logThisFrame) std::cout << "[drawFrame] Submitting command buffer..." << std::endl;
-        m_device->submitCommandBuffer(cmd, m_inFlightFences[m_currentFrame].get(),
-                                      waitSems, signalSems);
-        if (logThisFrame) std::cout << "[drawFrame] Submit OK, presenting..." << std::endl;
-        
-        bool presentResult = m_swapchain->present(m_renderFinishedSemaphores[m_currentFrame].get());
-        if (logThisFrame) std::cout << "[drawFrame] Present result=" << presentResult << std::endl;
-        
-        if (!presentResult || m_swapchain->needsRecreation()) {
-            recreateSwapchain();
-        }
-        
-        m_currentFrame = (m_currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
+        recordCommandBuffer(cmd, static_cast<uint32_t>(imgIdx));
+        std::vector<rhi::Semaphore*> ws = {m_imageAvailableSems[m_currentFrame].get()};
+        std::vector<rhi::Semaphore*> ss = {m_renderFinishedSems[m_currentFrame].get()};
+        m_device->submitCommandBuffer(cmd, m_inFlightFences[m_currentFrame].get(), ws, ss);
+        bool ok = m_swapchain->present(m_renderFinishedSems[m_currentFrame].get());
+        if (!ok || m_swapchain->needsRecreation()) recreateSwapchain();
+        m_currentFrame = (m_currentFrame + 1) % MAX_FRAMES;
     }
-    
+
+    // ========================================================================
+    //  Swapchain recreation
+    // ========================================================================
+
     void recreateSwapchain() {
-        int width = 0, height = 0;
-        glfwGetFramebufferSize(m_window, &width, &height);
-        while (width == 0 || height == 0) {
-            glfwGetFramebufferSize(m_window, &width, &height);
-            glfwWaitEvents();
-        }
-        
+        int w=0, h=0;
+        glfwGetFramebufferSize(m_window, &w, &h);
+        while (w==0 || h==0) { glfwGetFramebufferSize(m_window,&w,&h); glfwWaitEvents(); }
         m_device->waitIdle();
-        
-        m_swapchain->resize({static_cast<uint32_t>(width), static_cast<uint32_t>(height)});
-        
-        // Recreate resolution-dependent resources
-        auto extent = m_swapchain->getExtent();
-        
-        // HDR buffers
-        rhi::TextureDesc colorDesc;
-        colorDesc.type = rhi::TextureType::Texture2D;
-        colorDesc.extent = {extent.width, extent.height, 1};
-        colorDesc.format = rhi::Format::R16G16B16A16_FLOAT;
-        colorDesc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
-        colorDesc.debugName = "HDRColorBuffer";
-        m_hdrColorBuffer = m_device->createTexture(colorDesc);
-        
-        colorDesc.debugName = "BrightBuffer";
-        m_brightBuffer = m_device->createTexture(colorDesc);
-        
-        rhi::TextureDesc depthDesc;
-        depthDesc.type = rhi::TextureType::Texture2D;
-        depthDesc.extent = {extent.width, extent.height, 1};
-        depthDesc.format = rhi::Format::D32_FLOAT;
-        depthDesc.usage = rhi::TextureUsage::DepthStencilAttachment;
-        depthDesc.debugName = "DepthBuffer";
-        m_depthBuffer = m_device->createTexture(depthDesc);
-        
-        // Blur buffers
-        rhi::TextureDesc blurDesc;
-        blurDesc.type = rhi::TextureType::Texture2D;
-        blurDesc.extent = {extent.width / 2, extent.height / 2, 1};
-        blurDesc.format = rhi::Format::R16G16B16A16_FLOAT;
-        blurDesc.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
-        blurDesc.debugName = "BlurBufferA";
-        m_blurBufferA = m_device->createTexture(blurDesc);
-        
-        blurDesc.debugName = "BlurBufferB";
-        m_blurBufferB = m_device->createTexture(blurDesc);
+        m_swapchain->resize({(uint32_t)w, (uint32_t)h});
+        auto ext = m_swapchain->getExtent();
+
+        rhi::TextureDesc cd;
+        cd.type = rhi::TextureType::Texture2D; cd.format = rhi::Format::R16G16B16A16_FLOAT;
+        cd.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
+        cd.extent = {ext.width, ext.height, 1};
+        cd.debugName = "HDRColorBuffer"; m_hdrColorBuffer = m_device->createTexture(cd);
+        cd.debugName = "BrightBuffer";   m_brightBuffer   = m_device->createTexture(cd);
+
+        rhi::TextureDesc dd;
+        dd.type = rhi::TextureType::Texture2D; dd.format = rhi::Format::D32_FLOAT;
+        dd.usage = rhi::TextureUsage::DepthStencilAttachment;
+        dd.extent = {ext.width, ext.height, 1}; dd.debugName = "DepthBuffer";
+        m_depthBuffer = m_device->createTexture(dd);
+
+        rhi::TextureDesc bd;
+        bd.type = rhi::TextureType::Texture2D; bd.format = rhi::Format::R16G16B16A16_FLOAT;
+        bd.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
+        bd.extent = {ext.width/2, ext.height/2, 1};
+        bd.debugName = "BlurBufferA"; m_blurBufferA = m_device->createTexture(bd);
+        bd.debugName = "BlurBufferB"; m_blurBufferB = m_device->createTexture(bd);
     }
-    
+
+    // ========================================================================
+    //  Cleanup
+    // ========================================================================
+
     void cleanup() {
         m_device->waitIdle();
-
         cleanupImGui();
-
-        // Resources are cleaned up by unique_ptr destructors
-        
         glfwDestroyWindow(m_window);
         glfwTerminate();
     }
 };
+
+// ============================================================================
+// Entry point
+// ============================================================================
 
 int main() {
     try {
         AdvancedLightingDemo app;
         app.run();
     } catch (const std::exception& e) {
-        std::cerr << "Error: " << e.what() << std::endl;
+        std::cerr << "Fatal error: " << e.what() << "\n";
         return 1;
     }
     return 0;

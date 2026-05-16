@@ -405,10 +405,11 @@ void VulkanCommandBuffer::flushDescriptors() {
     }
     m_allocatedDescriptorSets.push_back(descriptorSet);
 
+    /*
     std::cout << "[flushDescriptors] Updating descriptor set: "
               << m_pendingTextures.size() << " texture(s), "
               << m_pendingBuffers.size() << " buffer(s)" << std::endl;
-
+              */
     std::vector<VkWriteDescriptorSet> writes;
     std::vector<VkDescriptorImageInfo>  imageInfos;
     std::vector<VkDescriptorBufferInfo> bufferInfos;

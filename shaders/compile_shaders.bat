@@ -11,16 +11,16 @@ if not exist "%VULKAN_SDK_BIN%\glslc.exe" (
 
 echo Compiling shaders...
 
-"%VULKAN_SDK_BIN%\glslc.exe" cube.vert -o cube.vert.spv
-if %errorlevel% neq 0 (
-    echo Failed to compile cube.vert
-    exit /b 1
-)
+set GLSLC="%VULKAN_SDK_BIN%\glslc.exe"
 
-"%VULKAN_SDK_BIN%\glslc.exe" cube.frag -o cube.frag.spv
-if %errorlevel% neq 0 (
-    echo Failed to compile cube.frag
-    exit /b 1
-)
+%GLSLC% cube.vert              -o cube.vert.spv              || exit /b 1
+%GLSLC% cube.frag              -o cube.frag.spv              || exit /b 1
+%GLSLC% lighting.vert          -o lighting.vert.spv          || exit /b 1
+%GLSLC% lighting.frag          -o lighting.frag.spv          || exit /b 1
+%GLSLC% shadow_depth.vert      -o shadow_depth.vert.spv      || exit /b 1
+%GLSLC% shadow_depth.frag      -o shadow_depth.frag.spv      || exit /b 1
+%GLSLC% fullscreen.vert        -o fullscreen.vert.spv        || exit /b 1
+%GLSLC% blur.frag              -o blur.frag.spv              || exit /b 1
+%GLSLC% composite.frag         -o composite.frag.spv         || exit /b 1
 
-echo Shaders compiled successfully!
+echo All shaders compiled successfully!

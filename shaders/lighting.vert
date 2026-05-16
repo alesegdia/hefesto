@@ -9,11 +9,13 @@ layout(location = 1) out vec3 fragNormal;
 layout(location = 2) out vec2 fragTexCoord;
 layout(location = 3) out vec4 fragPosLightSpace;
 
+// Push constants – combined view*proj saves 64 bytes, freeing space for objectColor
+// Total layout: model(64) + viewProj(64) + lightSpaceMatrix(64) + objectColor(16) = 208 bytes
 layout(push_constant) uniform PushConstants {
     mat4 model;
-    mat4 view;
-    mat4 projection;
+    mat4 viewProj;          // pre-multiplied projection * view
     mat4 lightSpaceMatrix;
+    vec4 objectColor;       // rgb = base colour, a = unused
 } pc;
 
 void main() {
@@ -22,6 +24,6 @@ void main() {
     fragNormal = mat3(transpose(inverse(pc.model))) * inNormal;
     fragTexCoord = inTexCoord;
     fragPosLightSpace = pc.lightSpaceMatrix * worldPos;
-    
-    gl_Position = pc.projection * pc.view * worldPos;
+
+    gl_Position = pc.viewProj * worldPos;
 }

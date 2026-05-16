@@ -10,12 +10,20 @@ layout(location = 1) out vec4 outBrightColor; // For bloom
 
 layout(set = 0, binding = 0) uniform sampler2D shadowMap;
 
-// Scene uniforms
+// Scene uniforms (viewPos + ambient; objectColor.w = bloomThreshold)
 layout(set = 0, binding = 1) uniform SceneUBO {
     vec4 viewPos;       // xyz = position, w = time
     vec4 ambientColor;  // xyz = color, w = shadowBias
-    vec4 objectColor;
+    vec4 objectColor;   // .w = bloomThreshold; .rgb unused (overridden by push constant)
 } scene;
+
+// Per-object colour comes from the push constant block (same layout as vertex shader)
+layout(push_constant) uniform PushConstants {
+    mat4 model;
+    mat4 viewProj;
+    mat4 lightSpaceMatrix;
+    vec4 objectColor;   // rgb = material base colour
+} pc;
 
 // Light data - up to 4 dynamic lights
 struct Light {
@@ -98,8 +106,8 @@ void main() {
     vec3 normal = normalize(fragNormal);
     vec3 viewDir = normalize(scene.viewPos.xyz - fragWorldPos);
     
-    // Ambient
-    vec3 ambient = scene.ambientColor.xyz * scene.objectColor.rgb;
+    // Ambient  (use per-object colour from push constant)
+    vec3 ambient = scene.ambientColor.xyz * pc.objectColor.rgb;
     
     // Calculate all lights
     vec3 lighting_result = vec3(0.0);
@@ -120,12 +128,11 @@ void main() {
         lighting_result += calculateLight(lighting.lights[i], normal, fragWorldPos, viewDir);
     }
     
-    vec3 result = ambient + lighting_result * scene.objectColor.rgb;
+    vec3 result = ambient + lighting_result * pc.objectColor.rgb;
     
     outColor = vec4(result, 1.0);
     
-    // Extract bright areas for bloom with a soft knee to avoid hard normal-dependent cutoff.
-    // threshold stored in objectColor.w; knee width is 10% of threshold.
+    // Bloom threshold stored in scene.objectColor.w (unchanged)
     float bloomThreshold = scene.objectColor.w;
     float brightness = dot(result, vec3(0.2126, 0.7152, 0.0722));
     float knee = bloomThreshold * 0.1;

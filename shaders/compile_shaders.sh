@@ -16,7 +16,14 @@ fi
 
 echo "Compiling shaders..."
 
-$GLSLC cube.vert -o cube.vert.spv || { echo "Failed to compile cube.vert"; exit 1; }
-$GLSLC cube.frag -o cube.frag.spv || { echo "Failed to compile cube.frag"; exit 1; }
+$GLSLC cube.vert         -o cube.vert.spv         || { echo "Failed: cube.vert";         exit 1; }
+$GLSLC cube.frag         -o cube.frag.spv         || { echo "Failed: cube.frag";         exit 1; }
+$GLSLC lighting.vert     -o lighting.vert.spv     || { echo "Failed: lighting.vert";     exit 1; }
+$GLSLC lighting.frag     -o lighting.frag.spv     || { echo "Failed: lighting.frag";     exit 1; }
+$GLSLC shadow_depth.vert -o shadow_depth.vert.spv || { echo "Failed: shadow_depth.vert"; exit 1; }
+$GLSLC shadow_depth.frag -o shadow_depth.frag.spv || { echo "Failed: shadow_depth.frag"; exit 1; }
+$GLSLC fullscreen.vert   -o fullscreen.vert.spv   || { echo "Failed: fullscreen.vert";   exit 1; }
+$GLSLC blur.frag         -o blur.frag.spv         || { echo "Failed: blur.frag";         exit 1; }
+$GLSLC composite.frag    -o composite.frag.spv    || { echo "Failed: composite.frag";    exit 1; }
 
-echo "Shaders compiled successfully!"
+echo "All shaders compiled successfully!"
