@@ -115,17 +115,18 @@ struct LightUBO {
 // ============================================================================
 
 struct DebugSettings {
+    bool  shadowsEnabled    = true;
+    bool  lightingEnabled   = true;
     bool  bloomEnabled      = true;
+    bool  showGrid          = true;
     float bloomThreshold    = 0.8f;
     float bloomIntensity    = 0.5f;
     float blurScale         = 1.0f;
     float exposure          = 1.0f;
     float gamma             = 2.2f;
-    bool  shadowsEnabled    = true;
     float shadowBias        = 0.001f;
     bool  animateObjects     = false;
     bool  animateLights     = true;
-    bool  showGrid          = true;
     float ambientIntensity  = 0.03f;
     float dirLightIntensity = 2.0f;
     Vec3  dirLightColor     = {1.0f, 0.95f, 0.8f};
@@ -982,13 +983,15 @@ private:
         std::vector<rhi::Texture*>        lca = {m_hdrColorBuffer.get(), m_brightBuffer.get()};
         std::vector<rhi::ClearColorValue> lcc = {{0.02f,0.02f,0.03f,1.f},{0,0,0,1.f}};
         cmd->beginRenderPass(m_lightingRenderPass.get(), lca, m_depthBuffer.get(), lcc, &dc);
-        cmd->setViewport(0,0,(float)ext.width,(float)ext.height,0.f,1.f);
-        cmd->setScissor(0,0,ext.width,ext.height);
-        cmd->bindPipeline(m_lightingPipeline.get());
-        cmd->bindTexture(0,0,m_shadowMap.get(),  m_shadowSampler.get());
-        cmd->bindUniformBuffer(0,1,m_sceneUBO.get());
-        cmd->bindUniformBuffer(0,2,m_lightUBO.get());
-        drawSceneObjects(cmd, view, proj, ls, false);
+        if (m_settings.lightingEnabled) {
+            cmd->setViewport(0,0,(float)ext.width,(float)ext.height,0.f,1.f);
+            cmd->setScissor(0,0,ext.width,ext.height);
+            cmd->bindPipeline(m_lightingPipeline.get());
+            cmd->bindTexture(0,0,m_shadowMap.get(),  m_shadowSampler.get());
+            cmd->bindUniformBuffer(0,1,m_sceneUBO.get());
+            cmd->bindUniformBuffer(0,2,m_lightUBO.get());
+            drawSceneObjects(cmd, view, proj, ls, false);
+        }
 
         // Grid overlay (drawn inside the same HDR lighting pass)
         if (m_settings.showGrid) {
@@ -1088,8 +1091,13 @@ private:
             ImGui::Text("%s", obj.name.c_str());
             ImGui::Separator();
 
-            // Gizmo mode selector
-            const char* modes[] = {"Translate (T)", "Rotate (R)", "Scale (S)"};
+            // Gizmo mode selector  (keyboard: 1=Translate, 2=Rotate, 3=Scale)
+            if (!ImGui::GetIO().WantCaptureKeyboard) {
+                if (ImGui::IsKeyPressed(ImGuiKey_1)) m_gizmo.mode = GizmoMode::Translate;
+                if (ImGui::IsKeyPressed(ImGuiKey_2)) m_gizmo.mode = GizmoMode::Rotate;
+                if (ImGui::IsKeyPressed(ImGuiKey_3)) m_gizmo.mode = GizmoMode::Scale;
+            }
+            const char* modes[] = {"Translate [1]", "Rotate [2]", "Scale [3]"};
             int modeIdx = (int)m_gizmo.mode;
             if (ImGui::Combo("Gizmo##mode", &modeIdx, modes, 3))
                 m_gizmo.mode = (GizmoMode)modeIdx;
@@ -1114,15 +1122,22 @@ private:
         ImGui::SetNextWindowPos ({screenW - 320.f, 10.f}, ImGuiCond_Once);
         ImGui::SetNextWindowSize({310.f, 0.f},             ImGuiCond_Once);
         ImGui::Begin("Rendering");
+        if (ImGui::CollapsingHeader("Render Passes", ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::Checkbox("Pass 1: Shadow",       &m_settings.shadowsEnabled);
+            ImGui::Checkbox("Pass 2: Lighting",     &m_settings.lightingEnabled);
+            ImGui::Checkbox("  Grid Overlay",       &m_settings.showGrid);
+            ImGui::Checkbox("Pass 3/4: Bloom/Blur", &m_settings.bloomEnabled);
+            bool compositeAlwaysOn = true;
+            ImGui::BeginDisabled(true);
+            ImGui::Checkbox("Pass 5: Composite",    &compositeAlwaysOn);
+            ImGui::EndDisabled();
+        }
         if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::TextDisabled("RMB + drag: look");
             ImGui::TextDisabled("WASD: move   Space/C: up/down");
             ImGui::TextDisabled("Shift: fast");
             ImGui::SliderFloat("Speed", &m_camSpeed, 0.5f, 50.f);
             ImGui::SliderFloat("Sensitivity", &m_mouseSens, 0.0005f, 0.005f, "%.4f");
-        }
-        if (ImGui::CollapsingHeader("Scene", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::Checkbox("Show Grid", &m_settings.showGrid);
         }
         if (ImGui::CollapsingHeader("Bloom", ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::Checkbox("Enable##b",        &m_settings.bloomEnabled);
@@ -1137,7 +1152,6 @@ private:
             ImGui::SliderFloat("Gamma",         &m_settings.gamma,    1.f,  3.f);
         }
         if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::Checkbox("Enable##s",        &m_settings.shadowsEnabled);
             ImGui::BeginDisabled(!m_settings.shadowsEnabled);
             ImGui::SliderFloat("Bias",          &m_settings.shadowBias, 0.0001f, 0.01f, "%.4f");
             ImGui::EndDisabled();

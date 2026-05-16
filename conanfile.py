@@ -12,6 +12,7 @@ class HefestoConan(ConanFile):
         self.requires("vulkan-loader/1.3.290.0")
         self.requires("vulkan-memory-allocator/3.3.0")
         self.requires("imgui/1.92.7")
+        self.requires("stb/cci.20230920")
 
     def configure(self):
         self.options["glfw"].shared = False
