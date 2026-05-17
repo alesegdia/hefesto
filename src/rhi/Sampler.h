@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "RHITypes.h"
 
@@ -33,11 +33,11 @@ public:
     Sampler(Sampler&&) = default;
     Sampler& operator=(Sampler&&) = default;
 
-    virtual Filter getMagFilter() const = 0;
-    virtual Filter getMinFilter() const = 0;
-    virtual SamplerAddressMode getAddressModeU() const = 0;
-    virtual SamplerAddressMode getAddressModeV() const = 0;
-    virtual SamplerAddressMode getAddressModeW() const = 0;
+    virtual Filter GetMagFilter() const = 0;
+    virtual Filter GetMinFilter() const = 0;
+    virtual SamplerAddressMode GetAddressModeU() const = 0;
+    virtual SamplerAddressMode GetAddressModeV() const = 0;
+    virtual SamplerAddressMode GetAddressModeW() const = 0;
 
 protected:
     Sampler() = default;

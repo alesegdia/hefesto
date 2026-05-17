@@ -1,4 +1,4 @@
-#include "VulkanTexture.h"
+﻿#include "VulkanTexture.h"
 #include "VulkanDevice.h"
 #include "../RHI.h"
 #include <stdexcept>
@@ -38,14 +38,14 @@ VulkanTexture::VulkanTexture(VulkanDevice& device, const TextureDesc& desc)
     VmaAllocationCreateInfo allocInfo = {};
     allocInfo.usage = VMA_MEMORY_USAGE_GPU_ONLY;
 
-    VK_CHECK(vmaCreateImage(device.getAllocator(), &imageInfo, &allocInfo,
+    VK_CHECK(vmaCreateImage(device.GetAllocator(), &imageInfo, &allocInfo,
                             &m_image, &m_allocation, nullptr));
 
-    createImageView();
+    CreateImageView();
 
     // Set debug name
     if (desc.debugName) {
-        device.setDebugName(VK_OBJECT_TYPE_IMAGE, reinterpret_cast<uint64_t>(m_image), desc.debugName);
+        device.SetDebugName(VK_OBJECT_TYPE_IMAGE, reinterpret_cast<uint64_t>(m_image), desc.debugName);
     }
 }
 
@@ -66,15 +66,15 @@ VulkanTexture::VulkanTexture(VulkanDevice& device, VkImage image, VkImageView im
 VulkanTexture::~VulkanTexture() {
     if (m_ownsImage) {
         if (m_imageView != VK_NULL_HANDLE) {
-            vkDestroyImageView(m_device.getDevice(), m_imageView, nullptr);
+            vkDestroyImageView(m_device.GetDevice(), m_imageView, nullptr);
         }
         if (m_image != VK_NULL_HANDLE && m_allocation != VK_NULL_HANDLE) {
-            vmaDestroyImage(m_device.getAllocator(), m_image, m_allocation);
+            vmaDestroyImage(m_device.GetAllocator(), m_image, m_allocation);
         }
     }
 }
 
-VkImageAspectFlags VulkanTexture::getAspectFlags() const {
+VkImageAspectFlags VulkanTexture::GetAspectFlags() const {
     if (isDepthFormat(m_format)) {
         VkImageAspectFlags flags = VK_IMAGE_ASPECT_DEPTH_BIT;
         if (hasStencilComponent(m_format)) {
@@ -85,19 +85,19 @@ VkImageAspectFlags VulkanTexture::getAspectFlags() const {
     return VK_IMAGE_ASPECT_COLOR_BIT;
 }
 
-void VulkanTexture::createImageView() {
+void VulkanTexture::CreateImageView() {
     VkImageViewCreateInfo viewInfo = {};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image = m_image;
     viewInfo.viewType = toVkImageViewType(m_type);
     viewInfo.format = toVkFormat(m_format);
-    viewInfo.subresourceRange.aspectMask = getAspectFlags();
+    viewInfo.subresourceRange.aspectMask = GetAspectFlags();
     viewInfo.subresourceRange.baseMipLevel = 0;
     viewInfo.subresourceRange.levelCount = m_mipLevels;
     viewInfo.subresourceRange.baseArrayLayer = 0;
     viewInfo.subresourceRange.layerCount = m_type == TextureType::TextureCube ? 6 * m_arrayLayers : m_arrayLayers;
 
-    VK_CHECK(vkCreateImageView(m_device.getDevice(), &viewInfo, nullptr, &m_imageView));
+    VK_CHECK(vkCreateImageView(m_device.GetDevice(), &viewInfo, nullptr, &m_imageView));
 }
 
 } // namespace vulkan

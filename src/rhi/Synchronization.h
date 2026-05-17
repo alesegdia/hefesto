@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "RHITypes.h"
 
@@ -17,13 +17,13 @@ public:
     Fence& operator=(Fence&&) = default;
 
     // Wait for the fence to be signaled
-    virtual void wait(uint64_t timeout = UINT64_MAX) = 0;
+    virtual void Wait(uint64_t timeout = UINT64_MAX) = 0;
     
     // Reset the fence to unsignaled state
-    virtual void reset() = 0;
+    virtual void Reset() = 0;
     
     // Check if the fence is currently signaled
-    virtual bool isSignaled() const = 0;
+    virtual bool IsSignaled() const = 0;
 
 protected:
     Fence() = default;
@@ -59,13 +59,13 @@ public:
     TimelineSemaphore& operator=(TimelineSemaphore&&) = default;
 
     // Get the current value of the semaphore
-    virtual uint64_t getValue() const = 0;
+    virtual uint64_t GetValue() const = 0;
     
     // Signal the semaphore to a specific value
-    virtual void signal(uint64_t value) = 0;
+    virtual void Signal(uint64_t value) = 0;
     
     // Wait until the semaphore reaches at least the specified value
-    virtual void wait(uint64_t value, uint64_t timeout = UINT64_MAX) = 0;
+    virtual void Wait(uint64_t value, uint64_t timeout = UINT64_MAX) = 0;
 
 protected:
     TimelineSemaphore() = default;

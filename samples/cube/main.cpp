@@ -1,4 +1,4 @@
-#include <GLFW/glfw3.h>
+﻿#include <GLFW/glfw3.h>
 #include "rhi/RHI.h"
 #include "rhi/vulkan/VulkanBackend.h"
 
@@ -172,12 +172,12 @@ std::vector<uint32_t> loadShaderFile(const std::string& filename) {
 
 class CubeDemo {
 public:
-    void run() {
-        initWindow();
-        initRHI();
-        createResources();
-        mainLoop();
-        cleanup();
+    void Run() {
+        InitWindow();
+        InitRHI();
+        CreateResources();
+        MainLoop();
+        Cleanup();
     }
 
 private:
@@ -206,7 +206,7 @@ private:
     
     uint32_t m_currentFrame = 0;
     
-    void initWindow() {
+    void InitWindow() {
         if (!glfwInit()) {
             throw std::runtime_error("Failed to initialize GLFW");
         }
@@ -220,17 +220,17 @@ private:
         }
         
         glfwSetWindowUserPointer(m_window, this);
-        glfwSetFramebufferSizeCallback(m_window, framebufferResizeCallback);
+        glfwSetFramebufferSizeCallback(m_window, FramebufferResizeCallback);
     }
     
-    static void framebufferResizeCallback(GLFWwindow* window, int width, int height) {
+    static void FramebufferResizeCallback(GLFWwindow* window, int width, int height) {
         auto* app = static_cast<CubeDemo*>(glfwGetWindowUserPointer(window));
         app->m_framebufferResized = true;
     }
     
     bool m_framebufferResized = false;
     
-    void initRHI() {
+    void InitRHI() {
         // Create device
         rhi::DeviceDesc deviceDesc;
         deviceDesc.applicationName = "Cube Demo";
@@ -240,8 +240,8 @@ private:
         
         m_device = rhi::createDevice(deviceDesc);
         
-        std::cout << "Device: " << m_device->getCapabilities().deviceName << std::endl;
-        std::cout << "Driver: " << m_device->getCapabilities().driverVersion << std::endl;
+        std::cout << "Device: " << m_device->GetCapabilities().deviceName << std::endl;
+        std::cout << "Driver: " << m_device->GetCapabilities().driverVersion << std::endl;
         
         // Create swapchain
         rhi::SwapchainDesc swapDesc;
@@ -251,39 +251,39 @@ private:
         swapDesc.presentMode = rhi::PresentMode::Fifo;
         swapDesc.vsync = true;
         
-        m_swapchain = m_device->createSwapchain(swapDesc);
+        m_swapchain = m_device->CreateSwapchain(swapDesc);
     }
     
-    void createResources() {
-        createDepthBuffer();
-        createRenderPass();
-        createShaders();
-        createPipeline();
-        createBuffers();
-        createSyncObjects();
-        createCommandBuffers();
+    void CreateResources() {
+        CreateDepthBuffer();
+        CreateRenderPass();
+        CreateShaders();
+        CreatePipeline();
+        CreateBuffers();
+        CreateSyncObjects();
+        CreateCommandBuffers();
     }
     
-    void createDepthBuffer() {
+    void CreateDepthBuffer() {
         rhi::TextureDesc depthDesc;
         depthDesc.type = rhi::TextureType::Texture2D;
         depthDesc.format = rhi::Format::D32_FLOAT;
-        depthDesc.extent = {m_swapchain->getExtent().width, m_swapchain->getExtent().height, 1};
+        depthDesc.extent = {m_swapchain->GetExtent().width, m_swapchain->GetExtent().height, 1};
         depthDesc.mipLevels = 1;
         depthDesc.arrayLayers = 1;
         depthDesc.usage = rhi::TextureUsage::DepthStencilAttachment;
         depthDesc.debugName = "DepthBuffer";
         
-        m_depthTexture = m_device->createTexture(depthDesc);
+        m_depthTexture = m_device->CreateTexture(depthDesc);
     }
     
-    void createRenderPass() {
+    void CreateRenderPass() {
         rhi::RenderPassDesc rpDesc;
         rpDesc.debugName = "MainRenderPass";
         
         // Color attachment
         rhi::AttachmentDesc colorAttachment;
-        colorAttachment.format = m_swapchain->getFormat();
+        colorAttachment.format = m_swapchain->GetFormat();
         colorAttachment.samples = 1;
         colorAttachment.loadOp = rhi::AttachmentLoadOp::Clear;
         colorAttachment.storeOp = rhi::AttachmentStoreOp::Store;
@@ -304,10 +304,10 @@ private:
         subpass.depthStencilAttachment = &depthRef;
         rpDesc.subpasses.push_back(subpass);
         
-        m_renderPass = m_device->createRenderPass(rpDesc);
+        m_renderPass = m_device->CreateRenderPass(rpDesc);
     }
     
-    void createShaders() {
+    void CreateShaders() {
         // Load vertex shader
         auto vertCode = loadShaderFile("shaders/cube.vert.spv");
         rhi::ShaderDesc vertDesc;
@@ -317,7 +317,7 @@ private:
         vertDesc.entryPoint = "main";
         vertDesc.debugName = "CubeVertexShader";
         
-        m_vertexShader = m_device->createShader(vertDesc);
+        m_vertexShader = m_device->CreateShader(vertDesc);
         
         // Load fragment shader
         auto fragCode = loadShaderFile("shaders/cube.frag.spv");
@@ -328,10 +328,10 @@ private:
         fragDesc.entryPoint = "main";
         fragDesc.debugName = "CubeFragmentShader";
         
-        m_fragmentShader = m_device->createShader(fragDesc);
+        m_fragmentShader = m_device->CreateShader(fragDesc);
     }
     
-    void createPipeline() {
+    void CreatePipeline() {
         rhi::PipelineDesc pipelineDesc;
         pipelineDesc.debugName = "CubePipeline";
         
@@ -386,10 +386,10 @@ private:
         pipelineDesc.renderPass = m_renderPass.get();
         pipelineDesc.subpass = 0;
         
-        m_pipeline = m_device->createPipeline(pipelineDesc);
+        m_pipeline = m_device->CreatePipeline(pipelineDesc);
     }
     
-    void createBuffers() {
+    void CreateBuffers() {
         // Vertex buffer
         rhi::BufferDesc vbDesc;
         vbDesc.size = cubeVertices.size() * sizeof(Vertex);
@@ -397,8 +397,8 @@ private:
         vbDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
         vbDesc.debugName = "CubeVertexBuffer";
         
-        m_vertexBuffer = m_device->createBuffer(vbDesc);
-        m_vertexBuffer->uploadData(cubeVertices.data(), vbDesc.size);
+        m_vertexBuffer = m_device->CreateBuffer(vbDesc);
+        m_vertexBuffer->UploadData(cubeVertices.data(), vbDesc.size);
         
         // Index buffer
         rhi::BufferDesc ibDesc;
@@ -407,67 +407,67 @@ private:
         ibDesc.memoryUsage = rhi::MemoryUsage::CpuToGpu;
         ibDesc.debugName = "CubeIndexBuffer";
         
-        m_indexBuffer = m_device->createBuffer(ibDesc);
-        m_indexBuffer->uploadData(cubeIndices.data(), ibDesc.size);
+        m_indexBuffer = m_device->CreateBuffer(ibDesc);
+        m_indexBuffer->UploadData(cubeIndices.data(), ibDesc.size);
     }
     
-    void createSyncObjects() {
+    void CreateSyncObjects() {
         m_inFlightFences.resize(MAX_FRAMES_IN_FLIGHT);
         m_imageAvailableSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
         m_renderFinishedSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
         
         for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
-            m_inFlightFences[i] = m_device->createFence(true);
-            m_imageAvailableSemaphores[i] = m_device->createSemaphore();
-            m_renderFinishedSemaphores[i] = m_device->createSemaphore();
+            m_inFlightFences[i] = m_device->CreateFence(true);
+            m_imageAvailableSemaphores[i] = m_device->CreateSemaphore();
+            m_renderFinishedSemaphores[i] = m_device->CreateSemaphore();
         }
     }
     
-    void createCommandBuffers() {
+    void CreateCommandBuffers() {
         m_commandBuffers.resize(MAX_FRAMES_IN_FLIGHT);
         for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
-            m_commandBuffers[i] = m_device->createCommandBuffer();
+            m_commandBuffers[i] = m_device->CreateCommandBuffer();
         }
     }
     
-    void updateFramebuffers() {
+    void UpdateFramebuffers() {
         // Recreate depth buffer
         rhi::TextureDesc depthDesc;
         depthDesc.type = rhi::TextureType::Texture2D;
         depthDesc.format = rhi::Format::D32_FLOAT;
-        depthDesc.extent = {m_swapchain->getExtent().width, m_swapchain->getExtent().height, 1};
+        depthDesc.extent = {m_swapchain->GetExtent().width, m_swapchain->GetExtent().height, 1};
         depthDesc.mipLevels = 1;
         depthDesc.arrayLayers = 1;
         depthDesc.usage = rhi::TextureUsage::DepthStencilAttachment;
         depthDesc.debugName = "DepthBuffer";
         
-        m_depthTexture = m_device->createTexture(depthDesc);
+        m_depthTexture = m_device->CreateTexture(depthDesc);
     }
     
-    void recordCommandBuffer(rhi::CommandBuffer* cmd, uint32_t imageIndex) {
+    void RecordCommandBuffer(rhi::CommandBuffer* cmd, uint32_t imageIndex) {
         auto* vkSwapchain = static_cast<rhi::vulkan::VulkanSwapchain*>(m_swapchain.get());
         auto* vkRenderPass = static_cast<rhi::vulkan::VulkanRenderPass*>(m_renderPass.get());
         auto* vkDepthTexture = static_cast<rhi::vulkan::VulkanTexture*>(m_depthTexture.get());
         
         // Update framebuffer for current swapchain image
         std::vector<rhi::vulkan::VulkanTexture*> attachments = {
-            vkSwapchain->getImage(imageIndex),
+            vkSwapchain->GetImage(imageIndex),
             vkDepthTexture
         };
-        vkRenderPass->createFramebuffer(attachments, m_swapchain->getExtent());
+        vkRenderPass->CreateFramebuffer(attachments, m_swapchain->GetExtent());
         
-        cmd->begin();
+        cmd->Begin();
         
         // Begin render pass
         std::vector<rhi::ClearColorValue> clearColors = {{0.1f, 0.1f, 0.15f, 1.0f}};
         rhi::ClearDepthStencilValue depthClear{1.0f, 0};
-        cmd->beginRenderPass(m_renderPass.get(), clearColors, &depthClear);
+        cmd->BeginRenderPass(m_renderPass.get(), clearColors, &depthClear);
         
         // Bind pipeline
-        cmd->bindPipeline(m_pipeline.get());
+        cmd->BindPipeline(m_pipeline.get());
         
         // Set viewport and scissor
-        auto extent = m_swapchain->getExtent();
+        auto extent = m_swapchain->GetExtent();
         rhi::Viewport viewport;
         viewport.x = 0;
         viewport.y = 0;
@@ -475,16 +475,16 @@ private:
         viewport.height = static_cast<float>(extent.height);
         viewport.minDepth = 0.0f;
         viewport.maxDepth = 1.0f;
-        cmd->setViewport(viewport);
+        cmd->SetViewport(viewport);
         
         rhi::Rect2D scissor;
         scissor.offset = {0, 0};
         scissor.extent = extent;
-        cmd->setScissor(scissor);
+        cmd->SetScissor(scissor);
         
         // Bind vertex and index buffers
-        cmd->bindVertexBuffer(m_vertexBuffer.get(), 0, 0);
-        cmd->bindIndexBuffer(m_indexBuffer.get(), rhi::IndexType::Uint16, 0);
+        cmd->BindVertexBuffer(m_vertexBuffer.get(), 0, 0);
+        cmd->BindIndexBuffer(m_indexBuffer.get(), rhi::IndexType::Uint16, 0);
         
         // Calculate MVP matrix
         static auto startTime = std::chrono::high_resolution_clock::now();
@@ -498,56 +498,56 @@ private:
         Mat4 mvp = projection * view * model;
         
         // Push constants
-        cmd->pushConstants(rhi::ShaderStage::Vertex, 0, sizeof(Mat4), mvp.m);
+        cmd->PushConstants(rhi::ShaderStage::Vertex, 0, sizeof(Mat4), mvp.m);
         
         // Draw indexed
-        cmd->drawIndexed(static_cast<uint32_t>(cubeIndices.size()), 1, 0, 0, 0);
+        cmd->DrawIndexed(static_cast<uint32_t>(cubeIndices.size()), 1, 0, 0, 0);
         
-        cmd->endRenderPass();
-        cmd->end();
+        cmd->EndRenderPass();
+        cmd->End();
     }
     
-    void drawFrame() {
+    void DrawFrame() {
         // Wait for previous frame
-        m_device->waitForFence(m_inFlightFences[m_currentFrame].get());
+        m_device->WaitForFence(m_inFlightFences[m_currentFrame].get());
         
         // Acquire next image
-        int32_t imageIndex = m_swapchain->acquireNextImage(
+        int32_t imageIndex = m_swapchain->AcquireNextImage(
             m_imageAvailableSemaphores[m_currentFrame].get());
         
-        if (imageIndex < 0 || m_swapchain->needsRecreation()) {
-            recreateSwapchain();
+        if (imageIndex < 0 || m_swapchain->NeedsRecreation()) {
+            RecreateSwapchain();
             return;
         }
         
-        m_device->resetFence(m_inFlightFences[m_currentFrame].get());
+        m_device->ResetFence(m_inFlightFences[m_currentFrame].get());
         
         // Record command buffer
         auto* cmd = m_commandBuffers[m_currentFrame].get();
-        cmd->reset();
-        recordCommandBuffer(cmd, static_cast<uint32_t>(imageIndex));
+        cmd->Reset();
+        RecordCommandBuffer(cmd, static_cast<uint32_t>(imageIndex));
         
         // Submit
         std::vector<rhi::Semaphore*> waitSemaphores = {m_imageAvailableSemaphores[m_currentFrame].get()};
         std::vector<rhi::Semaphore*> signalSemaphores = {m_renderFinishedSemaphores[m_currentFrame].get()};
         
-        m_device->submitCommandBuffer(cmd, 
+        m_device->SubmitCommandBuffer(cmd, 
                                       m_inFlightFences[m_currentFrame].get(),
                                       waitSemaphores,
                                       signalSemaphores);
         
         // Present
-        bool presentOk = m_swapchain->present(m_renderFinishedSemaphores[m_currentFrame].get());
+        bool presentOk = m_swapchain->Present(m_renderFinishedSemaphores[m_currentFrame].get());
         
-        if (!presentOk || m_swapchain->needsRecreation() || m_framebufferResized) {
+        if (!presentOk || m_swapchain->NeedsRecreation() || m_framebufferResized) {
             m_framebufferResized = false;
-            recreateSwapchain();
+            RecreateSwapchain();
         }
         
         m_currentFrame = (m_currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
     }
     
-    void recreateSwapchain() {
+    void RecreateSwapchain() {
         int width = 0, height = 0;
         glfwGetFramebufferSize(m_window, &width, &height);
         while (width == 0 || height == 0) {
@@ -555,22 +555,22 @@ private:
             glfwWaitEvents();
         }
         
-        m_device->waitIdle();
+        m_device->WaitIdle();
         
-        m_swapchain->resize({static_cast<uint32_t>(width), static_cast<uint32_t>(height)});
-        updateFramebuffers();
+        m_swapchain->Resize({static_cast<uint32_t>(width), static_cast<uint32_t>(height)});
+        UpdateFramebuffers();
     }
     
-    void mainLoop() {
+    void MainLoop() {
         while (!glfwWindowShouldClose(m_window)) {
             glfwPollEvents();
-            drawFrame();
+            DrawFrame();
         }
         
-        m_device->waitIdle();
+        m_device->WaitIdle();
     }
     
-    void cleanup() {
+    void Cleanup() {
         // RHI objects will be cleaned up by their destructors
         
         glfwDestroyWindow(m_window);
@@ -582,7 +582,7 @@ int main() {
     CubeDemo demo;
     
     try {
-        demo.run();
+        demo.Run();
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << std::endl;
         return EXIT_FAILURE;

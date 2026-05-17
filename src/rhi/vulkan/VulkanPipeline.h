@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "../Pipeline.h"
 #include "VulkanTypes.h"
@@ -16,17 +16,17 @@ public:
     VulkanPipeline(VulkanDevice& device, const ComputePipelineDesc& desc);
     ~VulkanPipeline() override;
 
-    bool isCompute() const override { return m_isCompute; }
+    bool IsCompute() const override { return m_isCompute; }
 
     // Vulkan-specific
-    VkPipeline getHandle() const { return m_pipeline; }
-    VkPipelineLayout getLayout() const { return m_pipelineLayout; }
-    VkDescriptorSetLayout getDescriptorSetLayout() const { return m_descriptorSetLayout; }
+    VkPipeline GetHandle() const { return m_pipeline; }
+    VkPipelineLayout GetLayout() const { return m_pipelineLayout; }
+    VkDescriptorSetLayout GetDescriptorSetLayout() const { return m_descriptorSetLayout; }
 
 private:
-    void createGraphicsPipeline(const PipelineDesc& desc);
-    void createComputePipeline(const ComputePipelineDesc& desc);
-    void createPipelineLayout(const std::vector<VulkanShader*>& shaders);
+    void CreateGraphicsPipeline(const PipelineDesc& desc);
+    void CreateComputePipeline(const ComputePipelineDesc& desc);
+    void CreatePipelineLayout(const std::vector<VulkanShader*>& shaders);
 
     VulkanDevice& m_device;
     VkPipeline m_pipeline = VK_NULL_HANDLE;

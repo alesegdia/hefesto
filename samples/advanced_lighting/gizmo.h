@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 // ===========================================================================
 // gizmo.h  –  3-D transform gizmo (Translate / Rotate / Scale)
 //
@@ -96,15 +96,15 @@ public:
 
         if (isDragging) {
             if (lmbDown) {
-                applyDrag(mouseX, mouseY, rayOrig, rayDir, obj, view, proj, screenW, screenH);
+                ApplyDrag(mouseX, mouseY, rayOrig, rayDir, obj, view, proj, screenW, screenH);
             } else {
-                // Button released – end drag
+                // Button released – End drag
                 isDragging = false;
                 active     = GizmoAxis::None;
             }
         } else {
             // Update hover
-            hovered = hitTest(static_cast<float>(mouseX), static_cast<float>(mouseY),
+            hovered = HitTest(static_cast<float>(mouseX), static_cast<float>(mouseY),
                               obj, cameraPos, view, proj, screenW, screenH);
 
             if (lmbJustPressed && hovered != GizmoAxis::None) {
@@ -112,20 +112,20 @@ public:
                 isDragging        = true;
                 active            = hovered;
                 m_dragStartMouseY = static_cast<float>(mouseY);
-                beginDrag(rayOrig, rayDir, obj, cameraPos);
+                BeginDrag(rayOrig, rayDir, obj, cameraPos);
             }
         }
     }
 
     // -----------------------------------------------------------------------
-    // render() – draws the gizmo overlay using ImGui foreground draw list
+    // render() – draws the gizmo overlay using ImGui foreground Draw list
     // -----------------------------------------------------------------------
     void render(const SceneObject& obj,
                 Vec3 cameraPos, const Mat4& view, const Mat4& proj,
                 float screenW, float screenH) const {
 
         Vec3 origin = obj.transform.position;
-        float sz    = gizmoScale(origin, cameraPos);
+        float sz    = GizmoScale(origin, cameraPos);
 
         // Discard if behind camera
         Vec2 oVec = worldToScreen(origin, view, proj, screenW, screenH);
@@ -135,9 +135,9 @@ public:
         ImVec2 oSS     = { oVec.x, oVec.y };
 
         if (mode == GizmoMode::Translate || mode == GizmoMode::Scale) {
-            drawTranslateScaleGizmo(dl, obj, cameraPos, oSS, sz, view, proj, screenW, screenH);
+            DrawTranslateScaleGizmo(dl, obj, cameraPos, oSS, sz, view, proj, screenW, screenH);
         } else if (mode == GizmoMode::Rotate) {
-            drawRotateGizmo(dl, obj, cameraPos, oSS, sz, view, proj, screenW, screenH);
+            DrawRotateGizmo(dl, obj, cameraPos, oSS, sz, view, proj, screenW, screenH);
         }
     }
 
@@ -158,12 +158,12 @@ private:
     // -----------------------------------------------------------------------
 
     // Gizmo world-space size – constant apparent screen size
-    float gizmoScale(Vec3 objPos, Vec3 cameraPos) const {
+    float GizmoScale(Vec3 objPos, Vec3 cameraPos) const {
         return (objPos - cameraPos).length() * 0.13f;
     }
 
     // Colour for an axis handle, highlighting when hovered or active
-    static ImU32 axisColor(GizmoAxis a, GizmoAxis hov, GizmoAxis act,
+    static ImU32 AxisColor(GizmoAxis a, GizmoAxis hov, GizmoAxis act,
                             ImU32 normal, ImU32 hot = IM_COL32(255,220,50,255)) {
         return (hov == a || act == a) ? hot : normal;
     }
@@ -178,14 +178,14 @@ private:
     // -----------------------------------------------------------------------
     // Hit testing (screen-space 2-D)
     // -----------------------------------------------------------------------
-    GizmoAxis hitTest(float mx, float my,
+    GizmoAxis HitTest(float mx, float my,
                       const SceneObject& obj, Vec3 cameraPos,
                       const Mat4& view, const Mat4& proj,
                       float screenW, float screenH) const {
 
         using namespace gizmo_detail;
         Vec3 origin = obj.transform.position;
-        float sz    = gizmoScale(origin, cameraPos);
+        float sz    = GizmoScale(origin, cameraPos);
         ImVec2 mp   = { mx, my };
 
         auto project = [&](Vec3 p) { return ss(p, view, proj, screenW, screenH); };
@@ -278,13 +278,13 @@ private:
     // -----------------------------------------------------------------------
     // Begin drag – record all starting state
     // -----------------------------------------------------------------------
-    void beginDrag(Vec3 rayOrig, Vec3 rayDir, const SceneObject& obj, Vec3 cameraPos) {
+    void BeginDrag(Vec3 rayOrig, Vec3 rayDir, const SceneObject& obj, Vec3 cameraPos) {
         m_dragStartPos   = obj.transform.position;
         m_dragStartScale = obj.transform.scale;
         m_dragStartRot   = obj.transform.eulerDeg;
 
         Vec3 origin = obj.transform.position;
-        float sz    = gizmoScale(origin, cameraPos);
+        float sz    = GizmoScale(origin, cameraPos);
 
         switch (active) {
         // --- Translate/Scale axis ---
@@ -351,7 +351,7 @@ private:
     // -----------------------------------------------------------------------
     // Apply drag each frame
     // -----------------------------------------------------------------------
-    void applyDrag(double mx, double my,
+    void ApplyDrag(double mx, double my,
                    Vec3 rayOrig, Vec3 rayDir,
                    SceneObject& obj,
                    const Mat4& view, const Mat4& proj,
@@ -464,20 +464,20 @@ private:
         // Handle scale modes re-used X/Y/Z above (they are overloaded with translate)
         // For Scale mode, apply scale instead of position
         if (mode == GizmoMode::Scale) {
-            float sz = gizmoScale(origin, origin); // approx
+            float sz = GizmoScale(origin, origin); // approx
             Vec3 ad  = axisDir(active);
 
             if (active == GizmoAxis::X || active == GizmoAxis::Y || active == GizmoAxis::Z) {
                 float t;
                 closestPointOnLine(rayOrig, rayDir, origin, ad, t);
                 float delta = (t - m_dragAnchorT);
-                float refLen = gizmoScale(m_dragStartPos, m_dragStartPos + Vec3{5,5,5});
+                float refLen = GizmoScale(m_dragStartPos, m_dragStartPos + Vec3{5,5,5});
                 float factor = 1.f + delta / std::max(1e-4f, refLen * 5.f);
                 factor = std::max(0.05f, factor);
                 if (active == GizmoAxis::X) obj.transform.scale.x = m_dragStartScale.x * factor;
                 if (active == GizmoAxis::Y) obj.transform.scale.y = m_dragStartScale.y * factor;
                 if (active == GizmoAxis::Z) obj.transform.scale.z = m_dragStartScale.z * factor;
-                // Also reset position to start (scale drag overwrites translate)
+                // Also Reset position to start (scale drag overwrites translate)
                 obj.transform.position = m_dragStartPos;
             }
         }
@@ -513,7 +513,7 @@ private:
         dl->AddTriangleFilled(to, left, right, col);
     }
 
-    // Small box end-cap (for scale handles)
+    // Small box End-cap (for scale handles)
     static void drawBoxCap(ImDrawList* dl, ImVec2 center, ImU32 col, float size = 7.f) {
         float h = size * 0.5f;
         dl->AddRectFilled({center.x-h, center.y-h}, {center.x+h, center.y+h}, col);
@@ -549,7 +549,7 @@ private:
     // -----------------------------------------------------------------------
     // Translate / Scale gizmo rendering
     // -----------------------------------------------------------------------
-    void drawTranslateScaleGizmo(ImDrawList* dl,
+    void DrawTranslateScaleGizmo(ImDrawList* dl,
                                   const SceneObject& obj, Vec3 cameraPos,
                                   ImVec2 oSS, float sz,
                                   const Mat4& view, const Mat4& proj,
@@ -569,9 +569,9 @@ private:
         const ImU32 zNorm = IM_COL32( 50,  50, 220, 230);
         const ImU32 hot   = IM_COL32(255, 220,  50, 255);
 
-        ImU32 xCol = axisColor(GizmoAxis::X,  hovered, active, xNorm, hot);
-        ImU32 yCol = axisColor(GizmoAxis::Y,  hovered, active, yNorm, hot);
-        ImU32 zCol = axisColor(GizmoAxis::Z,  hovered, active, zNorm, hot);
+        ImU32 xCol = AxisColor(GizmoAxis::X,  hovered, active, xNorm, hot);
+        ImU32 yCol = AxisColor(GizmoAxis::Y,  hovered, active, yNorm, hot);
+        ImU32 zCol = AxisColor(GizmoAxis::Z,  hovered, active, zNorm, hot);
 
         // Draw axes
         if (mode == GizmoMode::Translate) {
@@ -587,7 +587,7 @@ private:
             drawBoxCap(dl, yEnd, yCol);
             drawBoxCap(dl, zEnd, zCol);
             // Uniform scale center
-            ImU32 cCol = axisColor(GizmoAxis::ScaleAll, hovered, active,
+            ImU32 cCol = AxisColor(GizmoAxis::ScaleAll, hovered, active,
                                    IM_COL32(200,200,200,220), hot);
             drawBoxCap(dl, oSS, cCol, 10.f);
         }
@@ -632,7 +632,7 @@ private:
     // -----------------------------------------------------------------------
     // Rotate gizmo rendering (3 rings)
     // -----------------------------------------------------------------------
-    void drawRotateGizmo(ImDrawList* dl,
+    void DrawRotateGizmo(ImDrawList* dl,
                           const SceneObject& obj, Vec3 cameraPos,
                           ImVec2 oSS, float sz,
                           const Mat4& view, const Mat4& proj,
@@ -642,11 +642,11 @@ private:
 
         const ImU32 hot = IM_COL32(255, 220, 50, 255);
 
-        ImU32 rxCol = axisColor(GizmoAxis::RotX, hovered, active,
+        ImU32 rxCol = AxisColor(GizmoAxis::RotX, hovered, active,
                                 IM_COL32(220, 50, 50, 230), hot);
-        ImU32 ryCol = axisColor(GizmoAxis::RotY, hovered, active,
+        ImU32 ryCol = AxisColor(GizmoAxis::RotY, hovered, active,
                                 IM_COL32( 50,220, 50, 230), hot);
-        ImU32 rzCol = axisColor(GizmoAxis::RotZ, hovered, active,
+        ImU32 rzCol = AxisColor(GizmoAxis::RotZ, hovered, active,
                                 IM_COL32( 50, 50,220, 230), hot);
 
         // RotX – ring in YZ plane

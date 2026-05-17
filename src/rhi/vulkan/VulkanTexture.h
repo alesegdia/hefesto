@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "../Texture.h"
 #include "VulkanTypes.h"
@@ -18,21 +18,21 @@ public:
     ~VulkanTexture() override;
 
     // Texture interface
-    TextureType getType() const override { return m_type; }
-    Format getFormat() const override { return m_format; }
-    Extent3D getExtent() const override { return m_extent; }
-    uint32_t getMipLevels() const override { return m_mipLevels; }
-    uint32_t getArrayLayers() const override { return m_arrayLayers; }
-    TextureUsage getUsage() const override { return m_usage; }
+    TextureType GetType() const override { return m_type; }
+    Format GetFormat() const override { return m_format; }
+    Extent3D GetExtent() const override { return m_extent; }
+    uint32_t GetMipLevels() const override { return m_mipLevels; }
+    uint32_t GetArrayLayers() const override { return m_arrayLayers; }
+    TextureUsage GetUsage() const override { return m_usage; }
 
     // Vulkan-specific
-    VkImage getHandle() const { return m_image; }
-    VkImageView getImageView() const { return m_imageView; }
-    VmaAllocation getAllocation() const { return m_allocation; }
-    VkImageAspectFlags getAspectFlags() const;
+    VkImage GetHandle() const { return m_image; }
+    VkImageView GetImageView() const { return m_imageView; }
+    VmaAllocation GetAllocation() const { return m_allocation; }
+    VkImageAspectFlags GetAspectFlags() const;
 
 private:
-    void createImageView();
+    void CreateImageView();
 
     VulkanDevice& m_device;
     VkImage m_image = VK_NULL_HANDLE;

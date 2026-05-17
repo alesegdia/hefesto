@@ -1,4 +1,4 @@
-#include "VulkanDevice.h"
+﻿#include "VulkanDevice.h"
 #include "VulkanBuffer.h"
 #include "VulkanTexture.h"
 #include "VulkanSwapchain.h"
@@ -21,7 +21,7 @@ namespace vulkan {
 VulkanDevice::VulkanDevice(const DeviceDesc& desc) 
     : m_enableValidation(desc.enableValidation)
     , m_enableDebugMarkers(desc.enableDebugMarkers) {
-    createInstance(desc);
+    CreateInstance(desc);
     
     // Create surface from window handle for physical device selection
     VkSurfaceKHR surface = VK_NULL_HANDLE;
@@ -33,16 +33,16 @@ VulkanDevice::VulkanDevice(const DeviceDesc& desc)
         m_surface = surface;
     }
     
-    selectPhysicalDevice(surface);
-    createLogicalDevice();
-    createAllocator();
-    createCommandPool();
-    createDescriptorPool();
-    queryCapabilities();
+    SelectPhysicalDevice(surface);
+    CreateLogicalDevice();
+    CreateAllocator();
+    CreateCommandPool();
+    CreateDescriptorPool();
+    QueryCapabilities();
 }
 
 VulkanDevice::~VulkanDevice() {
-    waitIdle();
+    WaitIdle();
 
     if (m_commandPool != VK_NULL_HANDLE) {
         vkDestroyCommandPool(m_device, m_commandPool, nullptr);
@@ -64,7 +64,7 @@ VulkanDevice::~VulkanDevice() {
     vkb::destroy_instance(m_vkbInstance);
 }
 
-void VulkanDevice::createInstance(const DeviceDesc& desc) {
+void VulkanDevice::CreateInstance(const DeviceDesc& desc) {
     vkb::InstanceBuilder builder;
     
     auto inst_ret = builder
@@ -96,7 +96,7 @@ void VulkanDevice::createInstance(const DeviceDesc& desc) {
     }
 }
 
-void VulkanDevice::selectPhysicalDevice(VkSurfaceKHR surface) {
+void VulkanDevice::SelectPhysicalDevice(VkSurfaceKHR surface) {
     vkb::PhysicalDeviceSelector selector{m_vkbInstance};
     
     if (surface != VK_NULL_HANDLE) {
@@ -116,7 +116,7 @@ void VulkanDevice::selectPhysicalDevice(VkSurfaceKHR surface) {
     m_physicalDevice = m_vkbPhysicalDevice.physical_device;
 }
 
-void VulkanDevice::createLogicalDevice() {
+void VulkanDevice::CreateLogicalDevice() {
     vkb::DeviceBuilder deviceBuilder{m_vkbPhysicalDevice};
 
     auto dev_ret = deviceBuilder.build();
@@ -153,7 +153,7 @@ void VulkanDevice::createLogicalDevice() {
     }
 }
 
-void VulkanDevice::createAllocator() {
+void VulkanDevice::CreateAllocator() {
     VmaAllocatorCreateInfo allocatorInfo = {};
     allocatorInfo.vulkanApiVersion = VK_API_VERSION_1_2;
     allocatorInfo.physicalDevice = m_physicalDevice;
@@ -163,7 +163,7 @@ void VulkanDevice::createAllocator() {
     VK_CHECK(vmaCreateAllocator(&allocatorInfo, &m_allocator));
 }
 
-void VulkanDevice::createCommandPool() {
+void VulkanDevice::CreateCommandPool() {
     VkCommandPoolCreateInfo poolInfo = {};
     poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -172,7 +172,7 @@ void VulkanDevice::createCommandPool() {
     VK_CHECK(vkCreateCommandPool(m_device, &poolInfo, nullptr, &m_commandPool));
 }
 
-void VulkanDevice::createDescriptorPool() {
+void VulkanDevice::CreateDescriptorPool() {
     // Large pool to support immediate-mode descriptor binding in the command buffer
     std::vector<VkDescriptorPoolSize> poolSizes = {
         {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,          512},
@@ -193,7 +193,7 @@ void VulkanDevice::createDescriptorPool() {
     VK_CHECK(vkCreateDescriptorPool(m_device, &poolInfo, nullptr, &m_descriptorPool));
 }
 
-VkDescriptorSet VulkanDevice::allocateDescriptorSet(VkDescriptorSetLayout layout) {
+VkDescriptorSet VulkanDevice::AllocateDescriptorSet(VkDescriptorSetLayout layout) {
     VkDescriptorSetAllocateInfo allocInfo = {};
     allocInfo.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     allocInfo.descriptorPool     = m_descriptorPool;
@@ -205,13 +205,13 @@ VkDescriptorSet VulkanDevice::allocateDescriptorSet(VkDescriptorSetLayout layout
     return set;
 }
 
-void VulkanDevice::freeDescriptorSet(VkDescriptorSet set) {
+void VulkanDevice::FreeDescriptorSet(VkDescriptorSet set) {
     if (set != VK_NULL_HANDLE) {
         vkFreeDescriptorSets(m_device, m_descriptorPool, 1, &set);
     }
 }
 
-void VulkanDevice::queryCapabilities() {
+void VulkanDevice::QueryCapabilities() {
     VkPhysicalDeviceProperties props;
     vkGetPhysicalDeviceProperties(m_physicalDevice, &props);
 
@@ -244,63 +244,63 @@ void VulkanDevice::queryCapabilities() {
     }
 }
 
-std::unique_ptr<Buffer> VulkanDevice::createBuffer(const BufferDesc& desc) {
+std::unique_ptr<Buffer> VulkanDevice::CreateBuffer(const BufferDesc& desc) {
     return std::make_unique<VulkanBuffer>(*this, desc);
 }
 
-std::unique_ptr<Texture> VulkanDevice::createTexture(const TextureDesc& desc) {
+std::unique_ptr<Texture> VulkanDevice::CreateTexture(const TextureDesc& desc) {
     return std::make_unique<VulkanTexture>(*this, desc);
 }
 
-std::unique_ptr<Swapchain> VulkanDevice::createSwapchain(const SwapchainDesc& desc) {
+std::unique_ptr<Swapchain> VulkanDevice::CreateSwapchain(const SwapchainDesc& desc) {
     return std::make_unique<VulkanSwapchain>(*this, desc);
 }
 
-std::unique_ptr<Sampler> VulkanDevice::createSampler(const SamplerDesc& desc) {
+std::unique_ptr<Sampler> VulkanDevice::CreateSampler(const SamplerDesc& desc) {
     return std::make_unique<VulkanSampler>(*this, desc);
 }
 
-std::unique_ptr<Shader> VulkanDevice::createShader(const ShaderDesc& desc) {
+std::unique_ptr<Shader> VulkanDevice::CreateShader(const ShaderDesc& desc) {
     return std::make_unique<VulkanShader>(*this, desc);
 }
 
-std::unique_ptr<Pipeline> VulkanDevice::createPipeline(const PipelineDesc& desc) {
+std::unique_ptr<Pipeline> VulkanDevice::CreatePipeline(const PipelineDesc& desc) {
     return std::make_unique<VulkanPipeline>(*this, desc);
 }
 
-std::unique_ptr<RenderPass> VulkanDevice::createRenderPass(const RenderPassDesc& desc) {
+std::unique_ptr<RenderPass> VulkanDevice::CreateRenderPass(const RenderPassDesc& desc) {
     return std::make_unique<VulkanRenderPass>(*this, desc);
 }
 
-std::unique_ptr<CommandBuffer> VulkanDevice::createCommandBuffer() {
+std::unique_ptr<CommandBuffer> VulkanDevice::CreateCommandBuffer() {
     return std::make_unique<VulkanCommandBuffer>(*this);
 }
 
-std::unique_ptr<Fence> VulkanDevice::createFence(bool signaled) {
+std::unique_ptr<Fence> VulkanDevice::CreateFence(bool signaled) {
     return std::make_unique<VulkanFence>(*this, signaled);
 }
 
-std::unique_ptr<Semaphore> VulkanDevice::createSemaphore() {
+std::unique_ptr<Semaphore> VulkanDevice::CreateSemaphore() {
     return std::make_unique<VulkanSemaphore>(*this);
 }
 
-void VulkanDevice::submitCommandBuffer(CommandBuffer* commandBuffer,
+void VulkanDevice::SubmitCommandBuffer(CommandBuffer* commandBuffer,
                                        Fence* signalFence,
                                        const std::vector<Semaphore*>& waitSemaphores,
                                        const std::vector<Semaphore*>& signalSemaphores) {
     auto* vkCmdBuffer = static_cast<VulkanCommandBuffer*>(commandBuffer);
-    VkCommandBuffer cmdBuffer = vkCmdBuffer->getHandle();
+    VkCommandBuffer cmdBuffer = vkCmdBuffer->GetHandle();
 
     std::vector<VkSemaphore> vkWaitSemaphores;
     std::vector<VkPipelineStageFlags> waitStages;
     for (auto* sem : waitSemaphores) {
-        vkWaitSemaphores.push_back(static_cast<VulkanSemaphore*>(sem)->getHandle());
+        vkWaitSemaphores.push_back(static_cast<VulkanSemaphore*>(sem)->GetHandle());
         waitStages.push_back(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
     }
 
     std::vector<VkSemaphore> vkSignalSemaphores;
     for (auto* sem : signalSemaphores) {
-        vkSignalSemaphores.push_back(static_cast<VulkanSemaphore*>(sem)->getHandle());
+        vkSignalSemaphores.push_back(static_cast<VulkanSemaphore*>(sem)->GetHandle());
     }
 
     VkSubmitInfo submitInfo = {};
@@ -313,27 +313,27 @@ void VulkanDevice::submitCommandBuffer(CommandBuffer* commandBuffer,
     submitInfo.signalSemaphoreCount = static_cast<uint32_t>(vkSignalSemaphores.size());
     submitInfo.pSignalSemaphores = vkSignalSemaphores.data();
 
-    VkFence vkFence = signalFence ? static_cast<VulkanFence*>(signalFence)->getHandle() : VK_NULL_HANDLE;
+    VkFence vkFence = signalFence ? static_cast<VulkanFence*>(signalFence)->GetHandle() : VK_NULL_HANDLE;
     VK_CHECK(vkQueueSubmit(m_graphicsQueue, 1, &submitInfo, vkFence));
 }
 
-void VulkanDevice::waitIdle() {
+void VulkanDevice::WaitIdle() {
     if (m_device != VK_NULL_HANDLE) {
         vkDeviceWaitIdle(m_device);
     }
 }
 
-void VulkanDevice::waitForFence(Fence* fence, uint64_t timeout) {
+void VulkanDevice::WaitForFence(Fence* fence, uint64_t timeout) {
     auto* vkFence = static_cast<VulkanFence*>(fence);
-    vkFence->wait(timeout);
+    vkFence->Wait(timeout);
 }
 
-void VulkanDevice::resetFence(Fence* fence) {
+void VulkanDevice::ResetFence(Fence* fence) {
     auto* vkFence = static_cast<VulkanFence*>(fence);
-    vkFence->reset();
+    vkFence->Reset();
 }
 
-void VulkanDevice::setDebugName(VkObjectType objectType, uint64_t handle, const char* name) {
+void VulkanDevice::SetDebugName(VkObjectType objectType, uint64_t handle, const char* name) {
     if (m_vkSetDebugUtilsObjectNameEXT && name) {
         VkDebugUtilsObjectNameInfoEXT nameInfo = {};
         nameInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;

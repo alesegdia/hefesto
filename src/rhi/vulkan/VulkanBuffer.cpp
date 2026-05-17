@@ -1,4 +1,4 @@
-#include "VulkanBuffer.h"
+﻿#include "VulkanBuffer.h"
 #include "VulkanDevice.h"
 #include <cstring>
 #include <stdexcept>
@@ -38,7 +38,7 @@ VulkanBuffer::VulkanBuffer(VulkanDevice& device, const BufferDesc& desc)
             break;
     }
 
-    VK_CHECK(vmaCreateBuffer(device.getAllocator(), &bufferInfo, &allocInfo, 
+    VK_CHECK(vmaCreateBuffer(device.GetAllocator(), &bufferInfo, &allocInfo, 
                              &m_buffer, &m_allocation, &m_allocationInfo));
 
     // If persistently mapped, store the pointer
@@ -48,59 +48,59 @@ VulkanBuffer::VulkanBuffer(VulkanDevice& device, const BufferDesc& desc)
 
     // Set debug name
     if (desc.debugName) {
-        device.setDebugName(VK_OBJECT_TYPE_BUFFER, reinterpret_cast<uint64_t>(m_buffer), desc.debugName);
+        device.SetDebugName(VK_OBJECT_TYPE_BUFFER, reinterpret_cast<uint64_t>(m_buffer), desc.debugName);
     }
 }
 
 VulkanBuffer::~VulkanBuffer() {
     if (m_buffer != VK_NULL_HANDLE) {
-        vmaDestroyBuffer(m_device.getAllocator(), m_buffer, m_allocation);
+        vmaDestroyBuffer(m_device.GetAllocator(), m_buffer, m_allocation);
     }
 }
 
-void* VulkanBuffer::map() {
+void* VulkanBuffer::Map() {
     if (m_mappedData) {
         return m_mappedData;
     }
 
     void* data = nullptr;
-    VK_CHECK(vmaMapMemory(m_device.getAllocator(), m_allocation, &data));
+    VK_CHECK(vmaMapMemory(m_device.GetAllocator(), m_allocation, &data));
     m_mappedData = data;
     return data;
 }
 
-void VulkanBuffer::unmap() {
-    // Only unmap if not persistently mapped
+void VulkanBuffer::Unmap() {
+    // Only Unmap if not persistently mapped
     if (m_memoryUsage == MemoryUsage::GpuOnly && m_mappedData) {
-        vmaUnmapMemory(m_device.getAllocator(), m_allocation);
+        vmaUnmapMemory(m_device.GetAllocator(), m_allocation);
         m_mappedData = nullptr;
     }
 }
 
-void VulkanBuffer::flush(DeviceSize offset, DeviceSize size) {
+void VulkanBuffer::Flush(DeviceSize offset, DeviceSize size) {
     if (size == 0) {
         size = m_size - offset;
     }
-    vmaFlushAllocation(m_device.getAllocator(), m_allocation, offset, size);
+    vmaFlushAllocation(m_device.GetAllocator(), m_allocation, offset, size);
 }
 
-void VulkanBuffer::invalidate(DeviceSize offset, DeviceSize size) {
+void VulkanBuffer::Invalidate(DeviceSize offset, DeviceSize size) {
     if (size == 0) {
         size = m_size - offset;
     }
-    vmaInvalidateAllocation(m_device.getAllocator(), m_allocation, offset, size);
+    vmaInvalidateAllocation(m_device.GetAllocator(), m_allocation, offset, size);
 }
 
-void VulkanBuffer::uploadData(const void* data, DeviceSize size, DeviceSize offset) {
+void VulkanBuffer::UploadData(const void* data, DeviceSize size, DeviceSize offset) {
     if (m_memoryUsage == MemoryUsage::GpuOnly) {
         // Need staging buffer for GPU-only memory
         // For now, throw an error - staging buffer upload should be implemented
         throw std::runtime_error("Cannot directly upload to GPU-only buffer. Use staging buffer.");
     }
 
-    void* mapped = map();
+    void* mapped = Map();
     std::memcpy(static_cast<char*>(mapped) + offset, data, static_cast<size_t>(size));
-    flush(offset, size);
+    Flush(offset, size);
 }
 
 } // namespace vulkan

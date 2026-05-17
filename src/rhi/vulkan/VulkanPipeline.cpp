@@ -1,4 +1,4 @@
-#include "VulkanPipeline.h"
+﻿#include "VulkanPipeline.h"
 #include "VulkanDevice.h"
 #include "VulkanShader.h"
 #include "VulkanRenderPass.h"
@@ -11,10 +11,10 @@ namespace vulkan {
 VulkanPipeline::VulkanPipeline(VulkanDevice& device, const PipelineDesc& desc)
     : m_device(device)
     , m_isCompute(false) {
-    createGraphicsPipeline(desc);
+    CreateGraphicsPipeline(desc);
 
     if (desc.debugName) {
-        device.setDebugName(VK_OBJECT_TYPE_PIPELINE, 
+        device.SetDebugName(VK_OBJECT_TYPE_PIPELINE, 
                            reinterpret_cast<uint64_t>(m_pipeline), desc.debugName);
     }
 }
@@ -22,36 +22,36 @@ VulkanPipeline::VulkanPipeline(VulkanDevice& device, const PipelineDesc& desc)
 VulkanPipeline::VulkanPipeline(VulkanDevice& device, const ComputePipelineDesc& desc)
     : m_device(device)
     , m_isCompute(true) {
-    createComputePipeline(desc);
+    CreateComputePipeline(desc);
 
     if (desc.debugName) {
-        device.setDebugName(VK_OBJECT_TYPE_PIPELINE, 
+        device.SetDebugName(VK_OBJECT_TYPE_PIPELINE, 
                            reinterpret_cast<uint64_t>(m_pipeline), desc.debugName);
     }
 }
 
 VulkanPipeline::~VulkanPipeline() {
     if (m_pipeline != VK_NULL_HANDLE) {
-        vkDestroyPipeline(m_device.getDevice(), m_pipeline, nullptr);
+        vkDestroyPipeline(m_device.GetDevice(), m_pipeline, nullptr);
     }
     if (m_pipelineLayout != VK_NULL_HANDLE) {
-        vkDestroyPipelineLayout(m_device.getDevice(), m_pipelineLayout, nullptr);
+        vkDestroyPipelineLayout(m_device.GetDevice(), m_pipelineLayout, nullptr);
     }
     if (m_descriptorSetLayout != VK_NULL_HANDLE) {
-        vkDestroyDescriptorSetLayout(m_device.getDevice(), m_descriptorSetLayout, nullptr);
+        vkDestroyDescriptorSetLayout(m_device.GetDevice(), m_descriptorSetLayout, nullptr);
     }
 }
 
-void VulkanPipeline::createPipelineLayout(const std::vector<VulkanShader*>& shaders) {
+void VulkanPipeline::CreatePipelineLayout(const std::vector<VulkanShader*>& shaders) {
     // Collect all descriptor bindings from shader reflection
     std::vector<VkDescriptorSetLayoutBinding> layoutBindings;
     for (auto* shader : shaders) {
         if (!shader) continue;
-        for (const auto& rb : shader->getBindings()) {
+        for (const auto& rb : shader->GetBindings()) {
             VkDescriptorSetLayoutBinding lb = {};
             lb.binding         = rb.binding;
             lb.descriptorCount = rb.count;
-            lb.stageFlags      = toVkShaderStage(shader->getStage());
+            lb.stageFlags      = toVkShaderStage(shader->GetStage());
 
             switch (rb.descriptorType) {
                 case DescriptorType::UniformBuffer:
@@ -102,14 +102,14 @@ void VulkanPipeline::createPipelineLayout(const std::vector<VulkanShader*>& shad
                   << " count=" << lb.descriptorCount << std::endl;
     }
 
-    VK_CHECK(vkCreateDescriptorSetLayout(m_device.getDevice(), &layoutInfo, nullptr,
+    VK_CHECK(vkCreateDescriptorSetLayout(m_device.GetDevice(), &layoutInfo, nullptr,
                                          &m_descriptorSetLayout));
 
     // Collect push constant ranges from shader reflection
     std::vector<VkPushConstantRange> pushConstantRanges;
     for (auto* shader : shaders) {
         if (!shader) continue;
-        for (const auto& pc : shader->getPushConstants()) {
+        for (const auto& pc : shader->GetPushConstants()) {
             VkPushConstantRange range = {};
             range.stageFlags = toVkShaderStage(pc.stageFlags);
             range.offset     = pc.offset;
@@ -134,11 +134,11 @@ void VulkanPipeline::createPipelineLayout(const std::vector<VulkanShader*>& shad
     pipelineLayoutInfo.pushConstantRangeCount = static_cast<uint32_t>(pushConstantRanges.size());
     pipelineLayoutInfo.pPushConstantRanges    = pushConstantRanges.data();
 
-    VK_CHECK(vkCreatePipelineLayout(m_device.getDevice(), &pipelineLayoutInfo, nullptr,
+    VK_CHECK(vkCreatePipelineLayout(m_device.GetDevice(), &pipelineLayoutInfo, nullptr,
                                     &m_pipelineLayout));
 }
 
-void VulkanPipeline::createGraphicsPipeline(const PipelineDesc& desc) {
+void VulkanPipeline::CreateGraphicsPipeline(const PipelineDesc& desc) {
     std::vector<VulkanShader*> shaders;
     std::vector<VkPipelineShaderStageCreateInfo> shaderStages;
 
@@ -150,8 +150,8 @@ void VulkanPipeline::createGraphicsPipeline(const PipelineDesc& desc) {
             VkPipelineShaderStageCreateInfo stageInfo = {};
             stageInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
             stageInfo.stage = stage;
-            stageInfo.module = vkShader->getHandle();
-            stageInfo.pName = vkShader->getEntryPoint();
+            stageInfo.module = vkShader->GetHandle();
+            stageInfo.pName = vkShader->GetEntryPoint();
             shaderStages.push_back(stageInfo);
         }
     };
@@ -162,7 +162,7 @@ void VulkanPipeline::createGraphicsPipeline(const PipelineDesc& desc) {
     addShaderStage(desc.tessControlShader, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT);
     addShaderStage(desc.tessEvalShader, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT);
 
-    createPipelineLayout(shaders);
+    CreatePipelineLayout(shaders);
 
     // Vertex input
     std::vector<VkVertexInputBindingDescription> bindingDescs;
@@ -303,34 +303,34 @@ void VulkanPipeline::createGraphicsPipeline(const PipelineDesc& desc) {
     pipelineInfo.layout = m_pipelineLayout;
     
     if (desc.renderPass) {
-        pipelineInfo.renderPass = static_cast<VulkanRenderPass*>(desc.renderPass)->getHandle();
+        pipelineInfo.renderPass = static_cast<VulkanRenderPass*>(desc.renderPass)->GetHandle();
     }
     pipelineInfo.subpass = desc.subpass;
 
-    VK_CHECK(vkCreateGraphicsPipelines(m_device.getDevice(), VK_NULL_HANDLE, 1, 
+    VK_CHECK(vkCreateGraphicsPipelines(m_device.GetDevice(), VK_NULL_HANDLE, 1, 
                                        &pipelineInfo, nullptr, &m_pipeline));
 }
 
-void VulkanPipeline::createComputePipeline(const ComputePipelineDesc& desc) {
+void VulkanPipeline::CreateComputePipeline(const ComputePipelineDesc& desc) {
     if (!desc.computeShader) {
         throw std::runtime_error("Compute pipeline requires a compute shader");
     }
 
     auto* computeShader = static_cast<VulkanShader*>(desc.computeShader);
-    createPipelineLayout({computeShader});
+    CreatePipelineLayout({computeShader});
 
     VkPipelineShaderStageCreateInfo stageInfo = {};
     stageInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stageInfo.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-    stageInfo.module = computeShader->getHandle();
-    stageInfo.pName = computeShader->getEntryPoint();
+    stageInfo.module = computeShader->GetHandle();
+    stageInfo.pName = computeShader->GetEntryPoint();
 
     VkComputePipelineCreateInfo pipelineInfo = {};
     pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
     pipelineInfo.stage = stageInfo;
     pipelineInfo.layout = m_pipelineLayout;
 
-    VK_CHECK(vkCreateComputePipelines(m_device.getDevice(), VK_NULL_HANDLE, 1, 
+    VK_CHECK(vkCreateComputePipelines(m_device.GetDevice(), VK_NULL_HANDLE, 1, 
                                       &pipelineInfo, nullptr, &m_pipeline));
 }
 

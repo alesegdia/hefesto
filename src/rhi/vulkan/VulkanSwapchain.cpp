@@ -1,4 +1,4 @@
-#include "VulkanSwapchain.h"
+﻿#include "VulkanSwapchain.h"
 #include "VulkanDevice.h"
 #include "VulkanTexture.h"
 #include "VulkanSynchronization.h"
@@ -18,33 +18,33 @@ VulkanSwapchain::VulkanSwapchain(VulkanDevice& device, const SwapchainDesc& desc
     , m_windowHandle(desc.windowHandle) {
     
     // Use the surface from the device (created during device initialization)
-    m_surface = device.getSurface();
+    m_surface = device.GetSurface();
     if (m_surface == VK_NULL_HANDLE) {
         throw std::runtime_error("Device was not initialized with a window handle - no surface available");
     }
     
-    createSwapchain();
-    getSwapchainImages();
+    CreateSwapchain();
+    GetSwapchainImages();
 
     if (desc.debugName) {
-        device.setDebugName(VK_OBJECT_TYPE_SWAPCHAIN_KHR, 
+        device.SetDebugName(VK_OBJECT_TYPE_SWAPCHAIN_KHR, 
                            reinterpret_cast<uint64_t>(m_swapchain), desc.debugName);
     }
 }
 
 VulkanSwapchain::~VulkanSwapchain() {
-    destroySwapchain();
+    DestroySwapchain();
     // Note: Surface is owned by VulkanDevice, not destroyed here
 }
 
-Texture* VulkanSwapchain::getTexture(uint32_t index) const {
+Texture* VulkanSwapchain::GetTexture(uint32_t index) const {
     return m_images[index].get();
 }
 
-void VulkanSwapchain::createSwapchain() {
+void VulkanSwapchain::CreateSwapchain() {
     vkb::SwapchainBuilder swapchainBuilder{
-        m_device.getPhysicalDevice(),
-        m_device.getDevice(),
+        m_device.GetPhysicalDevice(),
+        m_device.GetDevice(),
         m_surface
     };
 
@@ -77,7 +77,7 @@ void VulkanSwapchain::createSwapchain() {
     m_needsRecreation = false;
 }
 
-void VulkanSwapchain::destroySwapchain() {
+void VulkanSwapchain::DestroySwapchain() {
     m_images.clear();
     m_imageViews.clear();
 
@@ -87,7 +87,7 @@ void VulkanSwapchain::destroySwapchain() {
     }
 }
 
-void VulkanSwapchain::getSwapchainImages() {
+void VulkanSwapchain::GetSwapchainImages() {
     auto images = m_vkbSwapchain.get_images().value();
     auto imageViews = m_vkbSwapchain.get_image_views().value();
 
@@ -108,16 +108,16 @@ void VulkanSwapchain::getSwapchainImages() {
     }
 }
 
-int32_t VulkanSwapchain::acquireNextImage(Semaphore* signalSemaphore, 
+int32_t VulkanSwapchain::AcquireNextImage(Semaphore* signalSemaphore, 
                                           Fence* signalFence, 
                                           uint64_t timeout) {
     VkSemaphore vkSemaphore = signalSemaphore ? 
-        static_cast<VulkanSemaphore*>(signalSemaphore)->getHandle() : VK_NULL_HANDLE;
+        static_cast<VulkanSemaphore*>(signalSemaphore)->GetHandle() : VK_NULL_HANDLE;
     VkFence vkFence = signalFence ? 
-        static_cast<VulkanFence*>(signalFence)->getHandle() : VK_NULL_HANDLE;
+        static_cast<VulkanFence*>(signalFence)->GetHandle() : VK_NULL_HANDLE;
 
     VkResult result = vkAcquireNextImageKHR(
-        m_device.getDevice(), 
+        m_device.GetDevice(), 
         m_swapchain, 
         timeout, 
         vkSemaphore, 
@@ -136,9 +136,9 @@ int32_t VulkanSwapchain::acquireNextImage(Semaphore* signalSemaphore,
     return static_cast<int32_t>(m_currentImageIndex);
 }
 
-bool VulkanSwapchain::present(Semaphore* waitSemaphore) {
+bool VulkanSwapchain::Present(Semaphore* waitSemaphore) {
     VkSemaphore vkSemaphore = waitSemaphore ? 
-        static_cast<VulkanSemaphore*>(waitSemaphore)->getHandle() : VK_NULL_HANDLE;
+        static_cast<VulkanSemaphore*>(waitSemaphore)->GetHandle() : VK_NULL_HANDLE;
 
     VkPresentInfoKHR presentInfo = {};
     presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -152,32 +152,32 @@ bool VulkanSwapchain::present(Semaphore* waitSemaphore) {
     presentInfo.pSwapchains = &m_swapchain;
     presentInfo.pImageIndices = &m_currentImageIndex;
 
-    VkResult result = vkQueuePresentKHR(m_device.getPresentQueue(), &presentInfo);
+    VkResult result = vkQueuePresentKHR(m_device.GetPresentQueue(), &presentInfo);
 
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
         m_needsRecreation = true;
         return false;
     } else if (result != VK_SUCCESS) {
-        throw std::runtime_error("Failed to present swapchain image");
+        throw std::runtime_error("Failed to Present swapchain image");
     }
 
     return true;
 }
 
-void VulkanSwapchain::resize(Extent2D newExtent) {
-    m_device.waitIdle();
+void VulkanSwapchain::Resize(Extent2D newExtent) {
+    m_device.WaitIdle();
     
     m_extent = newExtent;
     
     // Clear old images first
     m_images.clear();
     for (auto& view : m_imageViews) {
-        vkDestroyImageView(m_device.getDevice(), view, nullptr);
+        vkDestroyImageView(m_device.GetDevice(), view, nullptr);
     }
     m_imageViews.clear();
 
-    createSwapchain();
-    getSwapchainImages();
+    CreateSwapchain();
+    GetSwapchainImages();
 }
 
 } // namespace vulkan

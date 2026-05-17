@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "RHITypes.h"
 #include <vector>
@@ -74,8 +74,8 @@ public:
     RenderPass(RenderPass&&) = default;
     RenderPass& operator=(RenderPass&&) = default;
 
-    virtual uint32_t getAttachmentCount() const = 0;
-    virtual uint32_t getSubpassCount() const = 0;
+    virtual uint32_t GetAttachmentCount() const = 0;
+    virtual uint32_t GetSubpassCount() const = 0;
 
 protected:
     RenderPass() = default;
@@ -93,8 +93,8 @@ public:
     Framebuffer(Framebuffer&&) = default;
     Framebuffer& operator=(Framebuffer&&) = default;
 
-    virtual Extent2D getExtent() const = 0;
-    virtual uint32_t getLayerCount() const = 0;
+    virtual Extent2D GetExtent() const = 0;
+    virtual uint32_t GetLayerCount() const = 0;
 
 protected:
     Framebuffer() = default;

@@ -1,4 +1,4 @@
-#include "VulkanSampler.h"
+﻿#include "VulkanSampler.h"
 #include "VulkanDevice.h"
 
 namespace rhi {
@@ -30,17 +30,17 @@ VulkanSampler::VulkanSampler(VulkanDevice& device, const SamplerDesc& desc)
     samplerInfo.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
     samplerInfo.unnormalizedCoordinates = VK_FALSE;
 
-    VK_CHECK(vkCreateSampler(device.getDevice(), &samplerInfo, nullptr, &m_sampler));
+    VK_CHECK(vkCreateSampler(device.GetDevice(), &samplerInfo, nullptr, &m_sampler));
 
     if (desc.debugName) {
-        device.setDebugName(VK_OBJECT_TYPE_SAMPLER, 
+        device.SetDebugName(VK_OBJECT_TYPE_SAMPLER, 
                            reinterpret_cast<uint64_t>(m_sampler), desc.debugName);
     }
 }
 
 VulkanSampler::~VulkanSampler() {
     if (m_sampler != VK_NULL_HANDLE) {
-        vkDestroySampler(m_device.getDevice(), m_sampler, nullptr);
+        vkDestroySampler(m_device.GetDevice(), m_sampler, nullptr);
     }
 }
 

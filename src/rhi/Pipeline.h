@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "RHITypes.h"
 #include <vector>
@@ -120,7 +120,7 @@ public:
     Pipeline(Pipeline&&) = default;
     Pipeline& operator=(Pipeline&&) = default;
 
-    virtual bool isCompute() const = 0;
+    virtual bool IsCompute() const = 0;
 
 protected:
     Pipeline() = default;

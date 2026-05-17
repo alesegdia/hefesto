@@ -1,4 +1,4 @@
-#include "VulkanShader.h"
+﻿#include "VulkanShader.h"
 #include "VulkanDevice.h"
 #include <stdexcept>
 #include <fstream>
@@ -196,10 +196,10 @@ VulkanShader::VulkanShader(VulkanDevice& device, const ShaderDesc& desc)
     createInfo.codeSize = desc.codeSize;
     createInfo.pCode    = static_cast<const uint32_t*>(desc.code);
 
-    VK_CHECK(vkCreateShaderModule(device.getDevice(), &createInfo, nullptr, &m_shaderModule));
+    VK_CHECK(vkCreateShaderModule(device.GetDevice(), &createInfo, nullptr, &m_shaderModule));
 
     if (desc.debugName) {
-        device.setDebugName(VK_OBJECT_TYPE_SHADER_MODULE, 
+        device.SetDebugName(VK_OBJECT_TYPE_SHADER_MODULE, 
                            reinterpret_cast<uint64_t>(m_shaderModule), desc.debugName);
     }
 
@@ -210,7 +210,7 @@ VulkanShader::VulkanShader(VulkanDevice& device, const ShaderDesc& desc)
 
 VulkanShader::~VulkanShader() {
     if (m_shaderModule != VK_NULL_HANDLE) {
-        vkDestroyShaderModule(m_device.getDevice(), m_shaderModule, nullptr);
+        vkDestroyShaderModule(m_device.GetDevice(), m_shaderModule, nullptr);
     }
 }
 

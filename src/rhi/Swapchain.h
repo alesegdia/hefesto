@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "RHITypes.h"
 #include <vector>
@@ -28,27 +28,27 @@ public:
     Swapchain& operator=(Swapchain&&) = default;
 
     // Getters
-    virtual Extent2D getExtent() const = 0;
-    virtual Format getFormat() const = 0;
-    virtual uint32_t getImageCount() const = 0;
-    virtual uint32_t getCurrentImageIndex() const = 0;
-    virtual PresentMode getPresentMode() const = 0;
+    virtual Extent2D GetExtent() const = 0;
+    virtual Format GetFormat() const = 0;
+    virtual uint32_t GetImageCount() const = 0;
+    virtual uint32_t GetCurrentImageIndex() const = 0;
+    virtual PresentMode GetPresentMode() const = 0;
 
     // Get swapchain texture by index
-    virtual Texture* getTexture(uint32_t index) const = 0;
+    virtual Texture* GetTexture(uint32_t index) const = 0;
 
     // Acquire next image for rendering
     // Returns the index of the acquired image, or -1 on failure
-    virtual int32_t acquireNextImage(Semaphore* signalSemaphore = nullptr, Fence* signalFence = nullptr, uint64_t timeout = UINT64_MAX) = 0;
+    virtual int32_t AcquireNextImage(Semaphore* signalSemaphore = nullptr, Fence* signalFence = nullptr, uint64_t timeout = UINT64_MAX) = 0;
 
     // Present the current image
-    virtual bool present(Semaphore* waitSemaphore = nullptr) = 0;
+    virtual bool Present(Semaphore* waitSemaphore = nullptr) = 0;
 
     // Resize swapchain
-    virtual void resize(Extent2D newExtent) = 0;
+    virtual void Resize(Extent2D newExtent) = 0;
 
-    // Check if swapchain needs recreation (e.g., after window resize)
-    virtual bool needsRecreation() const = 0;
+    // Check if swapchain needs recreation (e.g., after window Resize)
+    virtual bool NeedsRecreation() const = 0;
 
 protected:
     Swapchain() = default;

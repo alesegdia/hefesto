@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "RHITypes.h"
 
@@ -36,12 +36,12 @@ public:
     Texture& operator=(Texture&&) = default;
 
     // Getters
-    virtual TextureType getType() const = 0;
-    virtual Format getFormat() const = 0;
-    virtual Extent3D getExtent() const = 0;
-    virtual uint32_t getMipLevels() const = 0;
-    virtual uint32_t getArrayLayers() const = 0;
-    virtual TextureUsage getUsage() const = 0;
+    virtual TextureType GetType() const = 0;
+    virtual Format GetFormat() const = 0;
+    virtual Extent3D GetExtent() const = 0;
+    virtual uint32_t GetMipLevels() const = 0;
+    virtual uint32_t GetArrayLayers() const = 0;
+    virtual TextureUsage GetUsage() const = 0;
 
 protected:
     Texture() = default;

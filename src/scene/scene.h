@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 // ===========================================================================
 // scene.h  –  scene-graph types: Transform, MeshHandle, Material, SceneObject
 // ===========================================================================
@@ -26,7 +26,7 @@ struct Transform {
     Vec3 eulerDeg = {0.f, 0.f, 0.f};  // degrees, applied Z then Y then X
     Vec3 scale    = {1.f, 1.f, 1.f};
 
-    Mat4 toMatrix() const {
+    Mat4 ToMatrix() const {
         // Scale
         Mat4 S = identity();
         S.m[0] = scale.x; S.m[5] = scale.y; S.m[10] = scale.z;
@@ -42,7 +42,7 @@ struct Transform {
     }
 
     // Maximum component of scale (for bounding-sphere estimation)
-    float maxScale() const {
+    float MaxScale() const {
         return std::max({scale.x, scale.y, scale.z});
     }
 };
@@ -78,7 +78,7 @@ struct Scene {
     int selected = -1;  // index into objects, -1 = none
 
     // Convenience helper to add an object and return a reference to it
-    SceneObject& addObject(const std::string& name,
+    SceneObject& AddObject(const std::string& name,
                            MeshType type,
                            const MeshHandle& mesh,
                            const Transform& transform = {},
@@ -95,13 +95,13 @@ struct Scene {
 
     // Pick the closest object whose bounding sphere the ray hits.
     // Returns the index of the hit object, or -1 on miss.
-    int pickObject(Vec3 rayOrig, Vec3 rayDir) const {
+    int PickObject(Vec3 rayOrig, Vec3 rayDir) const {
         int   best  = -1;
         float bestT = 1e30f;
         for (int i = 0; i < static_cast<int>(objects.size()); ++i) {
             const auto& o = objects[i];
             if (!o.visible || !o.selectable) continue;
-            float r = o.mesh.boundRadius * o.transform.maxScale();
+            float r = o.mesh.boundRadius * o.transform.MaxScale();
             float t = raySphereIntersect(rayOrig, rayDir, o.transform.position, r);
             if (t > 0.f && t < bestT) { bestT = t; best = i; }
         }

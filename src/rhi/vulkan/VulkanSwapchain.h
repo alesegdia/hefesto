@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "../Swapchain.h"
 #include "VulkanTypes.h"
@@ -20,31 +20,31 @@ public:
     ~VulkanSwapchain() override;
 
     // Swapchain interface
-    Extent2D getExtent() const override { return m_extent; }
-    Format getFormat() const override { return m_format; }
-    uint32_t getImageCount() const override { return static_cast<uint32_t>(m_images.size()); }
-    uint32_t getCurrentImageIndex() const override { return m_currentImageIndex; }
-    PresentMode getPresentMode() const override { return m_presentMode; }
+    Extent2D GetExtent() const override { return m_extent; }
+    Format GetFormat() const override { return m_format; }
+    uint32_t GetImageCount() const override { return static_cast<uint32_t>(m_images.size()); }
+    uint32_t GetCurrentImageIndex() const override { return m_currentImageIndex; }
+    PresentMode GetPresentMode() const override { return m_presentMode; }
 
-    Texture* getTexture(uint32_t index) const override;
+    Texture* GetTexture(uint32_t index) const override;
 
-    int32_t acquireNextImage(Semaphore* signalSemaphore = nullptr, 
+    int32_t AcquireNextImage(Semaphore* signalSemaphore = nullptr, 
                              Fence* signalFence = nullptr, 
                              uint64_t timeout = UINT64_MAX) override;
-    bool present(Semaphore* waitSemaphore = nullptr) override;
-    void resize(Extent2D newExtent) override;
-    bool needsRecreation() const override { return m_needsRecreation; }
+    bool Present(Semaphore* waitSemaphore = nullptr) override;
+    void Resize(Extent2D newExtent) override;
+    bool NeedsRecreation() const override { return m_needsRecreation; }
 
     // Vulkan-specific
-    VkSwapchainKHR getHandle() const { return m_swapchain; }
-    VkSurfaceKHR getSurface() const { return m_surface; }
-    VulkanTexture* getImage(uint32_t index) const { return m_images[index].get(); }
-    VulkanTexture* getCurrentImage() const { return m_images[m_currentImageIndex].get(); }
+    VkSwapchainKHR GetHandle() const { return m_swapchain; }
+    VkSurfaceKHR GetSurface() const { return m_surface; }
+    VulkanTexture* GetImage(uint32_t index) const { return m_images[index].get(); }
+    VulkanTexture* GetCurrentImage() const { return m_images[m_currentImageIndex].get(); }
 
 private:
-    void createSwapchain();
-    void destroySwapchain();
-    void getSwapchainImages();
+    void CreateSwapchain();
+    void DestroySwapchain();
+    void GetSwapchainImages();
 
     VulkanDevice& m_device;
     VkSurfaceKHR m_surface = VK_NULL_HANDLE;

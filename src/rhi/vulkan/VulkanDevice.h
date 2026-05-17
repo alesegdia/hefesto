@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "../Device.h"
 #include "VulkanTypes.h"
@@ -26,62 +26,62 @@ public:
     ~VulkanDevice() override;
 
     // Device info
-    const DeviceCapabilities& getCapabilities() const override { return m_capabilities; }
-    const QueueFamilyIndices& getQueueFamilyIndices() const override { return m_queueFamilyIndices; }
+    const DeviceCapabilities& GetCapabilities() const override { return m_capabilities; }
+    const QueueFamilyIndices& GetQueueFamilyIndices() const override { return m_queueFamilyIndices; }
 
     // Resource creation
-    std::unique_ptr<Buffer> createBuffer(const BufferDesc& desc) override;
-    std::unique_ptr<Texture> createTexture(const TextureDesc& desc) override;
-    std::unique_ptr<Swapchain> createSwapchain(const SwapchainDesc& desc) override;
-    std::unique_ptr<Sampler> createSampler(const SamplerDesc& desc) override;
-    std::unique_ptr<Shader> createShader(const ShaderDesc& desc) override;
-    std::unique_ptr<Pipeline> createPipeline(const PipelineDesc& desc) override;
-    std::unique_ptr<RenderPass> createRenderPass(const RenderPassDesc& desc) override;
-    std::unique_ptr<CommandBuffer> createCommandBuffer() override;
+    std::unique_ptr<Buffer> CreateBuffer(const BufferDesc& desc) override;
+    std::unique_ptr<Texture> CreateTexture(const TextureDesc& desc) override;
+    std::unique_ptr<Swapchain> CreateSwapchain(const SwapchainDesc& desc) override;
+    std::unique_ptr<Sampler> CreateSampler(const SamplerDesc& desc) override;
+    std::unique_ptr<Shader> CreateShader(const ShaderDesc& desc) override;
+    std::unique_ptr<Pipeline> CreatePipeline(const PipelineDesc& desc) override;
+    std::unique_ptr<RenderPass> CreateRenderPass(const RenderPassDesc& desc) override;
+    std::unique_ptr<CommandBuffer> CreateCommandBuffer() override;
 
     // Synchronization primitives
-    std::unique_ptr<Fence> createFence(bool signaled = false) override;
-    std::unique_ptr<Semaphore> createSemaphore() override;
+    std::unique_ptr<Fence> CreateFence(bool signaled = false) override;
+    std::unique_ptr<Semaphore> CreateSemaphore() override;
 
     // Queue operations
-    void submitCommandBuffer(CommandBuffer* commandBuffer,
+    void SubmitCommandBuffer(CommandBuffer* commandBuffer,
                             Fence* signalFence = nullptr,
                             const std::vector<Semaphore*>& waitSemaphores = {},
                             const std::vector<Semaphore*>& signalSemaphores = {}) override;
 
     // Synchronization
-    void waitIdle() override;
-    void waitForFence(Fence* fence, uint64_t timeout = UINT64_MAX) override;
-    void resetFence(Fence* fence) override;
+    void WaitIdle() override;
+    void WaitForFence(Fence* fence, uint64_t timeout = UINT64_MAX) override;
+    void ResetFence(Fence* fence) override;
 
     // Vulkan-specific getters
-    VkInstance getInstance() const { return m_instance; }
-    VkPhysicalDevice getPhysicalDevice() const { return m_physicalDevice; }
-    VkDevice getDevice() const { return m_device; }
-    VmaAllocator getAllocator() const { return m_allocator; }
-    VkQueue getGraphicsQueue() const { return m_graphicsQueue; }
-    VkQueue getPresentQueue() const { return m_presentQueue; }
-    VkQueue getComputeQueue() const { return m_computeQueue; }
-    VkQueue getTransferQueue() const { return m_transferQueue; }
-    VkCommandPool getCommandPool() const { return m_commandPool; }
-    VkSurfaceKHR getSurface() const { return m_surface; }
-    VkDescriptorPool getDescriptorPool() const { return m_descriptorPool; }
+    VkInstance GetInstance() const { return m_instance; }
+    VkPhysicalDevice GetPhysicalDevice() const { return m_physicalDevice; }
+    VkDevice GetDevice() const { return m_device; }
+    VmaAllocator GetAllocator() const { return m_allocator; }
+    VkQueue GetGraphicsQueue() const { return m_graphicsQueue; }
+    VkQueue GetPresentQueue() const { return m_presentQueue; }
+    VkQueue GetComputeQueue() const { return m_computeQueue; }
+    VkQueue GetTransferQueue() const { return m_transferQueue; }
+    VkCommandPool GetCommandPool() const { return m_commandPool; }
+    VkSurfaceKHR GetSurface() const { return m_surface; }
+    VkDescriptorPool GetDescriptorPool() const { return m_descriptorPool; }
 
     // Descriptor set helpers
-    VkDescriptorSet allocateDescriptorSet(VkDescriptorSetLayout layout);
-    void freeDescriptorSet(VkDescriptorSet set);
+    VkDescriptorSet AllocateDescriptorSet(VkDescriptorSetLayout layout);
+    void FreeDescriptorSet(VkDescriptorSet set);
 
     // Debug utilities
-    void setDebugName(VkObjectType objectType, uint64_t handle, const char* name);
+    void SetDebugName(VkObjectType objectType, uint64_t handle, const char* name);
 
 private:
-    void createInstance(const DeviceDesc& desc);
-    void selectPhysicalDevice(VkSurfaceKHR surface);
-    void createLogicalDevice();
-    void createAllocator();
-    void createCommandPool();
-    void createDescriptorPool();
-    void queryCapabilities();
+    void CreateInstance(const DeviceDesc& desc);
+    void SelectPhysicalDevice(VkSurfaceKHR surface);
+    void CreateLogicalDevice();
+    void CreateAllocator();
+    void CreateCommandPool();
+    void CreateDescriptorPool();
+    void QueryCapabilities();
 
     // Vulkan objects
     VkInstance m_instance = VK_NULL_HANDLE;

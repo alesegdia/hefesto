@@ -1,4 +1,4 @@
-#include <GLFW/glfw3.h>
+﻿#include <GLFW/glfw3.h>
 #include <vulkan/vulkan.h>
 #include <iostream>
 #include <vector>
@@ -7,11 +7,11 @@
 
 class VulkanApp {
 public:
-    void run() {
-        initWindow();
-        initVulkan();
-        mainLoop();
-        cleanup();
+    void Run() {
+        InitWindow();
+        InitVulkan();
+        MainLoop();
+        Cleanup();
     }
 
 private:
@@ -22,7 +22,7 @@ private:
     const uint32_t HEIGHT = 600;
     const char* APP_NAME = "Vulkan App";
 
-    void initWindow() {
+    void InitWindow() {
         if (!glfwInit()) {
             throw std::runtime_error("Failed to initialize GLFW");
         }
@@ -36,11 +36,11 @@ private:
         }
     }
 
-    void initVulkan() {
-        createInstance();
+    void InitVulkan() {
+        CreateInstance();
     }
 
-    void createInstance() {
+    void CreateInstance() {
         VkApplicationInfo appInfo{};
         appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
         appInfo.pApplicationName = APP_NAME;
@@ -68,13 +68,13 @@ private:
         std::cout << "Vulkan instance created successfully!" << std::endl;
     }
 
-    void mainLoop() {
+    void MainLoop() {
         while (!glfwWindowShouldClose(window)) {
             glfwPollEvents();
         }
     }
 
-    void cleanup() {
+    void Cleanup() {
         if (instance != VK_NULL_HANDLE) {
             vkDestroyInstance(instance, nullptr);
         }
@@ -91,7 +91,7 @@ int main() {
     VulkanApp app;
 
     try {
-        app.run();
+        app.Run();
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << std::endl;
         return EXIT_FAILURE;

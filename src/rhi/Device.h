@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "RHITypes.h"
 #include <memory>
@@ -12,7 +12,7 @@ struct DeviceDesc {
     bool enableDebugMarkers = true;
     const char* applicationName = "Hefesto Application";
     uint32_t applicationVersion = 1;
-    void* windowHandle = nullptr;  // Required for proper GPU selection with present support
+    void* windowHandle = nullptr;  // Required for proper GPU selection with Present support
 };
 
 struct DeviceCapabilities {
@@ -39,7 +39,7 @@ struct QueueFamilyIndices {
     int32_t transfer = -1;
     int32_t present = -1;
 
-    bool isComplete() const {
+    bool IsComplete() const {
         return graphics >= 0 && present >= 0;
     }
 };
@@ -66,33 +66,33 @@ public:
     Device& operator=(Device&&) = default;
 
     // Device info
-    virtual const DeviceCapabilities& getCapabilities() const = 0;
-    virtual const QueueFamilyIndices& getQueueFamilyIndices() const = 0;
+    virtual const DeviceCapabilities& GetCapabilities() const = 0;
+    virtual const QueueFamilyIndices& GetQueueFamilyIndices() const = 0;
 
     // Resource creation
-    virtual std::unique_ptr<Buffer> createBuffer(const BufferDesc& desc) = 0;
-    virtual std::unique_ptr<Texture> createTexture(const TextureDesc& desc) = 0;
-    virtual std::unique_ptr<Swapchain> createSwapchain(const SwapchainDesc& desc) = 0;
-    virtual std::unique_ptr<Sampler> createSampler(const SamplerDesc& desc) = 0;
-    virtual std::unique_ptr<Shader> createShader(const ShaderDesc& desc) = 0;
-    virtual std::unique_ptr<Pipeline> createPipeline(const PipelineDesc& desc) = 0;
-    virtual std::unique_ptr<RenderPass> createRenderPass(const RenderPassDesc& desc) = 0;
-    virtual std::unique_ptr<CommandBuffer> createCommandBuffer() = 0;
+    virtual std::unique_ptr<Buffer> CreateBuffer(const BufferDesc& desc) = 0;
+    virtual std::unique_ptr<Texture> CreateTexture(const TextureDesc& desc) = 0;
+    virtual std::unique_ptr<Swapchain> CreateSwapchain(const SwapchainDesc& desc) = 0;
+    virtual std::unique_ptr<Sampler> CreateSampler(const SamplerDesc& desc) = 0;
+    virtual std::unique_ptr<Shader> CreateShader(const ShaderDesc& desc) = 0;
+    virtual std::unique_ptr<Pipeline> CreatePipeline(const PipelineDesc& desc) = 0;
+    virtual std::unique_ptr<RenderPass> CreateRenderPass(const RenderPassDesc& desc) = 0;
+    virtual std::unique_ptr<CommandBuffer> CreateCommandBuffer() = 0;
 
     // Synchronization primitives
-    virtual std::unique_ptr<Fence> createFence(bool signaled = false) = 0;
-    virtual std::unique_ptr<Semaphore> createSemaphore() = 0;
+    virtual std::unique_ptr<Fence> CreateFence(bool signaled = false) = 0;
+    virtual std::unique_ptr<Semaphore> CreateSemaphore() = 0;
 
     // Queue operations
-    virtual void submitCommandBuffer(CommandBuffer* commandBuffer, 
+    virtual void SubmitCommandBuffer(CommandBuffer* commandBuffer, 
                                      Fence* signalFence = nullptr,
                                      const std::vector<Semaphore*>& waitSemaphores = {},
                                      const std::vector<Semaphore*>& signalSemaphores = {}) = 0;
 
     // Synchronization
-    virtual void waitIdle() = 0;
-    virtual void waitForFence(Fence* fence, uint64_t timeout = UINT64_MAX) = 0;
-    virtual void resetFence(Fence* fence) = 0;
+    virtual void WaitIdle() = 0;
+    virtual void WaitForFence(Fence* fence, uint64_t timeout = UINT64_MAX) = 0;
+    virtual void ResetFence(Fence* fence) = 0;
 
 protected:
     Device() = default;

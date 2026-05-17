@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "RHITypes.h"
 #include <vector>
@@ -40,12 +40,12 @@ public:
     Shader(Shader&&) = default;
     Shader& operator=(Shader&&) = default;
 
-    virtual ShaderStage getStage() const = 0;
-    virtual const char* getEntryPoint() const = 0;
+    virtual ShaderStage GetStage() const = 0;
+    virtual const char* GetEntryPoint() const = 0;
 
     // Reflection (optional, may not be available for all backends)
-    virtual const std::vector<ShaderReflectionBinding>& getBindings() const = 0;
-    virtual const std::vector<ShaderReflectionPushConstant>& getPushConstants() const = 0;
+    virtual const std::vector<ShaderReflectionBinding>& GetBindings() const = 0;
+    virtual const std::vector<ShaderReflectionPushConstant>& GetPushConstants() const = 0;
 
 protected:
     Shader() = default;

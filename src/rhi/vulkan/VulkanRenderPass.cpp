@@ -1,4 +1,4 @@
-#include "VulkanRenderPass.h"
+﻿#include "VulkanRenderPass.h"
 #include "VulkanDevice.h"
 #include "VulkanTexture.h"
 #include <stdexcept>
@@ -36,8 +36,8 @@ VulkanRenderPass::VulkanRenderPass(VulkanDevice& device, const RenderPassDesc& d
                         att.format == Format::D32_FLOAT_S8_UINT);
 
         if (isDepth) {
-            // Depth attachments that are stored and sampled later (shadow map)
-            // should end in SHADER_READ_ONLY_OPTIMAL so they can be read without a barrier.
+            // Depth attachments that are stored and sampled later (shadow Map)
+            // should End in SHADER_READ_ONLY_OPTIMAL so they can be read without a barrier.
             // Depth attachments that are transient (DontCare store) stay as attachment layout.
             if (att.storeOp == AttachmentStoreOp::Store && att.isSampled) {
                 attachment.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -47,7 +47,7 @@ VulkanRenderPass::VulkanRenderPass(VulkanDevice& device, const RenderPassDesc& d
         } else if (att.isPresent) {
             attachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
         } else if (att.isSampled) {
-            // Intermediate render target → transition to shader-readable at the end of the pass
+            // Intermediate render target → transition to shader-readable at the End of the pass
             attachment.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         } else {
             attachment.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -157,28 +157,28 @@ VulkanRenderPass::VulkanRenderPass(VulkanDevice& device, const RenderPassDesc& d
     renderPassInfo.dependencyCount = static_cast<uint32_t>(dependencies.size());
     renderPassInfo.pDependencies = dependencies.data();
 
-    VK_CHECK(vkCreateRenderPass(device.getDevice(), &renderPassInfo, nullptr, &m_renderPass));
+    VK_CHECK(vkCreateRenderPass(device.GetDevice(), &renderPassInfo, nullptr, &m_renderPass));
 
     if (desc.debugName) {
-        device.setDebugName(VK_OBJECT_TYPE_RENDER_PASS, 
+        device.SetDebugName(VK_OBJECT_TYPE_RENDER_PASS, 
                            reinterpret_cast<uint64_t>(m_renderPass), desc.debugName);
     }
 }
 
 VulkanRenderPass::~VulkanRenderPass() {
     if (m_framebuffer != VK_NULL_HANDLE) {
-        vkDestroyFramebuffer(m_device.getDevice(), m_framebuffer, nullptr);
+        vkDestroyFramebuffer(m_device.GetDevice(), m_framebuffer, nullptr);
     }
     if (m_renderPass != VK_NULL_HANDLE) {
-        vkDestroyRenderPass(m_device.getDevice(), m_renderPass, nullptr);
+        vkDestroyRenderPass(m_device.GetDevice(), m_renderPass, nullptr);
     }
 }
 
-void VulkanRenderPass::createFramebuffer(const std::vector<VulkanTexture*>& attachments, 
+void VulkanRenderPass::CreateFramebuffer(const std::vector<VulkanTexture*>& attachments, 
                                          Extent2D extent) {
     // Destroy old framebuffer if exists
     if (m_framebuffer != VK_NULL_HANDLE) {
-        vkDestroyFramebuffer(m_device.getDevice(), m_framebuffer, nullptr);
+        vkDestroyFramebuffer(m_device.GetDevice(), m_framebuffer, nullptr);
         m_framebuffer = VK_NULL_HANDLE;
     }
 
@@ -186,7 +186,7 @@ void VulkanRenderPass::createFramebuffer(const std::vector<VulkanTexture*>& atta
 
     std::vector<VkImageView> imageViews;
     for (auto* texture : attachments) {
-        imageViews.push_back(texture->getImageView());
+        imageViews.push_back(texture->GetImageView());
     }
 
     VkFramebufferCreateInfo framebufferInfo = {};
@@ -198,7 +198,7 @@ void VulkanRenderPass::createFramebuffer(const std::vector<VulkanTexture*>& atta
     framebufferInfo.height = extent.height;
     framebufferInfo.layers = 1;
 
-    VK_CHECK(vkCreateFramebuffer(m_device.getDevice(), &framebufferInfo, nullptr, &m_framebuffer));
+    VK_CHECK(vkCreateFramebuffer(m_device.GetDevice(), &framebufferInfo, nullptr, &m_framebuffer));
 }
 
 // VulkanFramebuffer implementation
@@ -217,29 +217,29 @@ VulkanFramebuffer::VulkanFramebuffer(VulkanDevice& device, const FramebufferDesc
     std::vector<VkImageView> imageViews;
     for (auto* texture : desc.attachments) {
         auto* vkTexture = static_cast<VulkanTexture*>(texture);
-        imageViews.push_back(vkTexture->getImageView());
+        imageViews.push_back(vkTexture->GetImageView());
     }
 
     VkFramebufferCreateInfo framebufferInfo = {};
     framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-    framebufferInfo.renderPass = renderPass->getHandle();
+    framebufferInfo.renderPass = renderPass->GetHandle();
     framebufferInfo.attachmentCount = static_cast<uint32_t>(imageViews.size());
     framebufferInfo.pAttachments = imageViews.data();
     framebufferInfo.width = desc.extent.width;
     framebufferInfo.height = desc.extent.height;
     framebufferInfo.layers = desc.layers;
 
-    VK_CHECK(vkCreateFramebuffer(device.getDevice(), &framebufferInfo, nullptr, &m_framebuffer));
+    VK_CHECK(vkCreateFramebuffer(device.GetDevice(), &framebufferInfo, nullptr, &m_framebuffer));
 
     if (desc.debugName) {
-        device.setDebugName(VK_OBJECT_TYPE_FRAMEBUFFER, 
+        device.SetDebugName(VK_OBJECT_TYPE_FRAMEBUFFER, 
                            reinterpret_cast<uint64_t>(m_framebuffer), desc.debugName);
     }
 }
 
 VulkanFramebuffer::~VulkanFramebuffer() {
     if (m_framebuffer != VK_NULL_HANDLE) {
-        vkDestroyFramebuffer(m_device.getDevice(), m_framebuffer, nullptr);
+        vkDestroyFramebuffer(m_device.GetDevice(), m_framebuffer, nullptr);
     }
 }
 

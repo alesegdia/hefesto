@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "../Sampler.h"
 #include "VulkanTypes.h"
@@ -13,14 +13,14 @@ public:
     VulkanSampler(VulkanDevice& device, const SamplerDesc& desc);
     ~VulkanSampler() override;
 
-    Filter getMagFilter() const override { return m_magFilter; }
-    Filter getMinFilter() const override { return m_minFilter; }
-    SamplerAddressMode getAddressModeU() const override { return m_addressModeU; }
-    SamplerAddressMode getAddressModeV() const override { return m_addressModeV; }
-    SamplerAddressMode getAddressModeW() const override { return m_addressModeW; }
+    Filter GetMagFilter() const override { return m_magFilter; }
+    Filter GetMinFilter() const override { return m_minFilter; }
+    SamplerAddressMode GetAddressModeU() const override { return m_addressModeU; }
+    SamplerAddressMode GetAddressModeV() const override { return m_addressModeV; }
+    SamplerAddressMode GetAddressModeW() const override { return m_addressModeW; }
 
     // Vulkan-specific
-    VkSampler getHandle() const { return m_sampler; }
+    VkSampler GetHandle() const { return m_sampler; }
 
 private:
     VulkanDevice& m_device;

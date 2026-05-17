@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "RHITypes.h"
 
@@ -24,18 +24,18 @@ public:
     Buffer& operator=(Buffer&&) = default;
 
     // Getters
-    virtual DeviceSize getSize() const = 0;
-    virtual BufferUsage getUsage() const = 0;
-    virtual MemoryUsage getMemoryUsage() const = 0;
+    virtual DeviceSize GetSize() const = 0;
+    virtual BufferUsage GetUsage() const = 0;
+    virtual MemoryUsage GetMemoryUsage() const = 0;
 
     // Memory mapping
-    virtual void* map() = 0;
-    virtual void unmap() = 0;
-    virtual void flush(DeviceSize offset = 0, DeviceSize size = 0) = 0;
-    virtual void invalidate(DeviceSize offset = 0, DeviceSize size = 0) = 0;
+    virtual void* Map() = 0;
+    virtual void Unmap() = 0;
+    virtual void Flush(DeviceSize offset = 0, DeviceSize size = 0) = 0;
+    virtual void Invalidate(DeviceSize offset = 0, DeviceSize size = 0) = 0;
 
     // Data operations
-    virtual void uploadData(const void* data, DeviceSize size, DeviceSize offset = 0) = 0;
+    virtual void UploadData(const void* data, DeviceSize size, DeviceSize offset = 0) = 0;
 
 protected:
     Buffer() = default;

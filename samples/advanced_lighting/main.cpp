@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Advanced Lighting Sample – engine-style refactor
  *
  * Architecture:
@@ -265,14 +265,14 @@ static std::vector<char> readFile(const std::string& path) {
 
 class AdvancedLightingDemo {
 public:
-    void run() {
-        initWindow();
-        initRHI();
-        createResources();
-        createScene();
-        initImGui();
-        mainLoop();
-        cleanup();
+    void Run() {
+        InitWindow();
+        InitRHI();
+        CreateResources();
+        CreateScene();
+        InitImGui();
+        MainLoop();
+        Cleanup();
     }
 
 private:
@@ -379,7 +379,7 @@ private:
     //  Initialisation
     // ========================================================================
 
-    void initWindow() {
+    void InitWindow() {
         glfwInit();
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         glfwWindowHint(GLFW_RESIZABLE,  GLFW_TRUE);
@@ -392,14 +392,14 @@ private:
         });
     }
 
-    void initRHI() {
+    void InitRHI() {
         rhi::DeviceDesc dd;
         dd.applicationName   = "Advanced Lighting Demo";
         dd.enableValidation  = true;
         dd.enableDebugMarkers= true;
         dd.windowHandle      = m_window;
         m_device = rhi::createDevice(dd);
-        std::cout << "GPU: " << m_device->getCapabilities().deviceName << "\n";
+        std::cout << "GPU: " << m_device->GetCapabilities().deviceName << "\n";
 
         rhi::SwapchainDesc sd;
         sd.windowHandle = m_window;
@@ -407,18 +407,18 @@ private:
         sd.format       = rhi::Format::B8G8R8A8_SRGB;
         sd.presentMode  = rhi::PresentMode::Mailbox;
         sd.debugName    = "MainSwapchain";
-        m_swapchain = m_device->createSwapchain(sd);
+        m_swapchain = m_device->CreateSwapchain(sd);
     }
 
-    void createResources() {
-        std::cout << "[Init] Geometry\n";   createGeometry();
-        std::cout << "[Init] Shadow\n";     createShadowResources();
-        std::cout << "[Init] Lighting\n";   createLightingResources();
-        std::cout << "[Init] Blur\n";       createBlurResources();
-        std::cout << "[Init] Composite\n";  createCompositeResources();
-        std::cout << "[Init] Grid\n";        createGridResources();
-        std::cout << "[Init] UBOs\n";       createUniformBuffers();
-        std::cout << "[Init] Sync\n";       createSyncObjects();
+    void CreateResources() {
+        std::cout << "[Init] Geometry\n";   CreateGeometry();
+        std::cout << "[Init] Shadow\n";     CreateShadowResources();
+        std::cout << "[Init] Lighting\n";   CreateLightingResources();
+        std::cout << "[Init] Blur\n";       CreateBlurResources();
+        std::cout << "[Init] Composite\n";  CreateCompositeResources();
+        std::cout << "[Init] Grid\n";        CreateGridResources();
+        std::cout << "[Init] UBOs\n";       CreateUniformBuffers();
+        std::cout << "[Init] Sync\n";       CreateSyncObjects();
         std::cout << "[Init] Done\n";
     }
 
@@ -426,13 +426,13 @@ private:
     //  Scene setup
     // ========================================================================
 
-    void createScene() {
+    void CreateScene() {
         // Floor (not selectable via gizmo)
         Transform floorT;
         floorT.position = {0.f, -1.f, 0.f};
         Material floorMat;
         floorMat.color = {0.6f, 0.6f, 0.65f};
-        auto& floor = m_scene.addObject("Floor", MeshType::Plane, m_planeMesh,
+        auto& floor = m_scene.AddObject("Floor", MeshType::Plane, m_planeMesh,
                                         floorT, floorMat);
         floor.selectable = false;
 
@@ -449,7 +449,7 @@ private:
             t.eulerDeg = { 0.f, angle * RAD2DEG, 0.f };
             Material mat;
             mat.color = cubeColors[i];
-            m_scene.addObject("Cube " + std::to_string(i+1),
+            m_scene.AddObject("Cube " + std::to_string(i+1),
                               MeshType::Cube, m_cubeMesh, t, mat);
         }
 
@@ -461,7 +461,7 @@ private:
         sphMat.color     = {0.9f, 0.85f, 0.75f};
         sphMat.metallic  = 0.7f;
         sphMat.roughness = 0.2f;
-        m_scene.addObject("Sphere", MeshType::Sphere, m_sphereMesh, sphT, sphMat);
+        m_scene.AddObject("Sphere", MeshType::Sphere, m_sphereMesh, sphT, sphMat);
 
         // Point lights - selectable via billboard in the viewport
         // Positions match the t=0 start of the animation loop
@@ -473,7 +473,7 @@ private:
     //  Geometry
     // ========================================================================
 
-    void createGeometry() {
+    void CreateGeometry() {
         std::vector<Vertex>   verts;
         std::vector<uint32_t> idx;
 
@@ -497,30 +497,30 @@ private:
         vbd.usage = rhi::BufferUsage::VertexBuffer;
         vbd.memoryUsage = rhi::MemoryUsage::CpuToGpu;
         vbd.debugName = "VertexBuffer";
-        m_vertexBuffer = m_device->createBuffer(vbd);
-        m_vertexBuffer->uploadData(verts.data(), vbd.size);
+        m_vertexBuffer = m_device->CreateBuffer(vbd);
+        m_vertexBuffer->UploadData(verts.data(), vbd.size);
 
         rhi::BufferDesc ibd;
         ibd.size = idx.size() * sizeof(uint32_t);
         ibd.usage = rhi::BufferUsage::IndexBuffer;
         ibd.memoryUsage = rhi::MemoryUsage::CpuToGpu;
         ibd.debugName = "IndexBuffer";
-        m_indexBuffer = m_device->createBuffer(ibd);
-        m_indexBuffer->uploadData(idx.data(), ibd.size);
+        m_indexBuffer = m_device->CreateBuffer(ibd);
+        m_indexBuffer->UploadData(idx.data(), ibd.size);
     }
 
     // ========================================================================
     //  Shadow resources
     // ========================================================================
 
-    void createShadowResources() {
+    void CreateShadowResources() {
         rhi::TextureDesc td;
         td.type    = rhi::TextureType::Texture2D;
         td.extent  = {SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 1};
         td.format  = rhi::Format::D32_FLOAT;
         td.usage   = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled;
         td.debugName = "ShadowMap";
-        m_shadowMap = m_device->createTexture(td);
+        m_shadowMap = m_device->CreateTexture(td);
 
         rhi::SamplerDesc ssd;
         ssd.minFilter    = rhi::Filter::Linear;
@@ -528,16 +528,16 @@ private:
         ssd.addressModeU = rhi::SamplerAddressMode::ClampToBorder;
         ssd.addressModeV = rhi::SamplerAddressMode::ClampToBorder;
         ssd.debugName    = "ShadowSampler";
-        m_shadowSampler  = m_device->createSampler(ssd);
+        m_shadowSampler  = m_device->CreateSampler(ssd);
 
         auto vc = readFile("shaders/shadow_depth.vert.spv");
         auto fc = readFile("shaders/shadow_depth.frag.spv");
         rhi::ShaderDesc svd; svd.stage = rhi::ShaderStage::Vertex;
         svd.code = (const uint32_t*)vc.data(); svd.codeSize = vc.size(); svd.entryPoint = "main";
-        m_shadowVertShader = m_device->createShader(svd);
+        m_shadowVertShader = m_device->CreateShader(svd);
         rhi::ShaderDesc sfd; sfd.stage = rhi::ShaderStage::Fragment;
         sfd.code = (const uint32_t*)fc.data(); sfd.codeSize = fc.size(); sfd.entryPoint = "main";
-        m_shadowFragShader = m_device->createShader(sfd);
+        m_shadowFragShader = m_device->CreateShader(sfd);
 
         rhi::RenderPassDesc rpd; rpd.debugName = "ShadowRenderPass";
         rhi::AttachmentDesc da;
@@ -550,7 +550,7 @@ private:
         rhi::SubpassDesc sp;
         sp.depthStencilAttachment = new rhi::AttachmentReference{0};
         rpd.subpasses.push_back(sp);
-        m_shadowRenderPass = m_device->createRenderPass(rpd);
+        m_shadowRenderPass = m_device->CreateRenderPass(rpd);
 
         rhi::PipelineDesc pd;
         pd.vertexShader   = m_shadowVertShader.get();
@@ -562,15 +562,15 @@ private:
         pd.depthStencil.depthWriteEnable = true;
         pd.rasterization.cullMode = rhi::CullMode::Front;
         pd.debugName = "ShadowPipeline";
-        m_shadowPipeline = m_device->createPipeline(pd);
+        m_shadowPipeline = m_device->CreatePipeline(pd);
     }
 
     // ========================================================================
     //  Lighting resources
     // ========================================================================
 
-    void createLightingResources() {
-        auto ext = m_swapchain->getExtent();
+    void CreateLightingResources() {
+        auto ext = m_swapchain->GetExtent();
 
         rhi::TextureDesc cd;
         cd.type    = rhi::TextureType::Texture2D;
@@ -578,9 +578,9 @@ private:
         cd.format  = rhi::Format::R16G16B16A16_FLOAT;
         cd.usage   = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
         cd.debugName = "HDRColorBuffer";
-        m_hdrColorBuffer = m_device->createTexture(cd);
+        m_hdrColorBuffer = m_device->CreateTexture(cd);
         cd.debugName = "BrightBuffer";
-        m_brightBuffer   = m_device->createTexture(cd);
+        m_brightBuffer   = m_device->CreateTexture(cd);
 
         rhi::TextureDesc dd;
         dd.type    = rhi::TextureType::Texture2D;
@@ -588,16 +588,16 @@ private:
         dd.format  = rhi::Format::D32_FLOAT;
         dd.usage   = rhi::TextureUsage::DepthStencilAttachment;
         dd.debugName = "DepthBuffer";
-        m_depthBuffer = m_device->createTexture(dd);
+        m_depthBuffer = m_device->CreateTexture(dd);
 
         auto vc = readFile("shaders/lighting.vert.spv");
         auto fc = readFile("shaders/lighting.frag.spv");
         rhi::ShaderDesc lvd; lvd.stage = rhi::ShaderStage::Vertex;
         lvd.code = (const uint32_t*)vc.data(); lvd.codeSize = vc.size(); lvd.entryPoint = "main";
-        m_lightingVertShader = m_device->createShader(lvd);
+        m_lightingVertShader = m_device->CreateShader(lvd);
         rhi::ShaderDesc lfd; lfd.stage = rhi::ShaderStage::Fragment;
         lfd.code = (const uint32_t*)fc.data(); lfd.codeSize = fc.size(); lfd.entryPoint = "main";
-        m_lightingFragShader = m_device->createShader(lfd);
+        m_lightingFragShader = m_device->CreateShader(lfd);
 
         rhi::RenderPassDesc rpd; rpd.debugName = "LightingRenderPass";
         rhi::AttachmentDesc ca0;
@@ -615,7 +615,7 @@ private:
         sp.colorAttachments = {{0},{1}};
         sp.depthStencilAttachment = new rhi::AttachmentReference{2};
         rpd.subpasses.push_back(sp);
-        m_lightingRenderPass = m_device->createRenderPass(rpd);
+        m_lightingRenderPass = m_device->CreateRenderPass(rpd);
 
         rhi::PipelineDesc pd;
         pd.vertexShader   = m_lightingVertShader.get();
@@ -633,40 +633,40 @@ private:
         rhi::ColorBlendAttachment ba{};
         pd.colorBlend.attachments = {ba, ba};
         pd.debugName = "LightingPipeline";
-        m_lightingPipeline = m_device->createPipeline(pd);
+        m_lightingPipeline = m_device->CreatePipeline(pd);
 
         rhi::SamplerDesc lsd;
         lsd.minFilter    = rhi::Filter::Linear;
         lsd.magFilter    = rhi::Filter::Linear;
         lsd.addressModeU = rhi::SamplerAddressMode::ClampToEdge;
         lsd.addressModeV = rhi::SamplerAddressMode::ClampToEdge;
-        m_linearSampler  = m_device->createSampler(lsd);
+        m_linearSampler  = m_device->CreateSampler(lsd);
     }
 
     // ========================================================================
     //  Blur resources
     // ========================================================================
 
-    void createBlurResources() {
-        auto ext = m_swapchain->getExtent();
+    void CreateBlurResources() {
+        auto ext = m_swapchain->GetExtent();
         rhi::TextureDesc bd;
         bd.type    = rhi::TextureType::Texture2D;
         bd.extent  = {ext.width/2, ext.height/2, 1};
         bd.format  = rhi::Format::R16G16B16A16_FLOAT;
         bd.usage   = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
         bd.debugName = "BlurBufferA";
-        m_blurBufferA = m_device->createTexture(bd);
+        m_blurBufferA = m_device->CreateTexture(bd);
         bd.debugName = "BlurBufferB";
-        m_blurBufferB = m_device->createTexture(bd);
+        m_blurBufferB = m_device->CreateTexture(bd);
 
         auto bvc = readFile("shaders/fullscreen.vert.spv");
         auto bfc = readFile("shaders/blur.frag.spv");
         rhi::ShaderDesc bvd; bvd.stage = rhi::ShaderStage::Vertex;
         bvd.code = (const uint32_t*)bvc.data(); bvd.codeSize = bvc.size(); bvd.entryPoint = "main";
-        m_blurVertShader = m_device->createShader(bvd);
+        m_blurVertShader = m_device->CreateShader(bvd);
         rhi::ShaderDesc bfd; bfd.stage = rhi::ShaderStage::Fragment;
         bfd.code = (const uint32_t*)bfc.data(); bfd.codeSize = bfc.size(); bfd.entryPoint = "main";
-        m_blurFragShader = m_device->createShader(bfd);
+        m_blurFragShader = m_device->CreateShader(bfd);
 
         rhi::RenderPassDesc rpd; rpd.debugName = "BlurRenderPass";
         rhi::AttachmentDesc ca;
@@ -676,7 +676,7 @@ private:
         rpd.attachments.push_back(ca);
         rhi::SubpassDesc sp; sp.colorAttachments = {{0}};
         rpd.subpasses.push_back(sp);
-        m_blurRenderPass = m_device->createRenderPass(rpd);
+        m_blurRenderPass = m_device->CreateRenderPass(rpd);
 
         rhi::PipelineDesc pd;
         pd.vertexShader   = m_blurVertShader.get();
@@ -686,22 +686,22 @@ private:
         pd.depthStencil.depthWriteEnable = false;
         pd.rasterization.cullMode = rhi::CullMode::None;
         pd.debugName = "BlurPipeline";
-        m_blurPipeline = m_device->createPipeline(pd);
+        m_blurPipeline = m_device->CreatePipeline(pd);
     }
 
     // ========================================================================
     //  Composite resources
     // ========================================================================
 
-    void createCompositeResources() {
+    void CreateCompositeResources() {
         auto cvc = readFile("shaders/fullscreen.vert.spv");
         auto cfc = readFile("shaders/composite.frag.spv");
         rhi::ShaderDesc cvd; cvd.stage = rhi::ShaderStage::Vertex;
         cvd.code = (const uint32_t*)cvc.data(); cvd.codeSize = cvc.size(); cvd.entryPoint = "main";
-        m_compositeVertShader = m_device->createShader(cvd);
+        m_compositeVertShader = m_device->CreateShader(cvd);
         rhi::ShaderDesc cfd; cfd.stage = rhi::ShaderStage::Fragment;
         cfd.code = (const uint32_t*)cfc.data(); cfd.codeSize = cfc.size(); cfd.entryPoint = "main";
-        m_compositeFragShader = m_device->createShader(cfd);
+        m_compositeFragShader = m_device->CreateShader(cfd);
 
         rhi::RenderPassDesc rpd; rpd.debugName = "CompositeRenderPass";
         rhi::AttachmentDesc ca;
@@ -711,7 +711,7 @@ private:
         rpd.attachments.push_back(ca);
         rhi::SubpassDesc sp; sp.colorAttachments = {{0}};
         rpd.subpasses.push_back(sp);
-        m_compositeRenderPass = m_device->createRenderPass(rpd);
+        m_compositeRenderPass = m_device->CreateRenderPass(rpd);
 
         rhi::PipelineDesc pd;
         pd.vertexShader   = m_compositeVertShader.get();
@@ -721,14 +721,14 @@ private:
         pd.depthStencil.depthWriteEnable = false;
         pd.rasterization.cullMode = rhi::CullMode::None;
         pd.debugName = "CompositePipeline";
-        m_compositePipeline = m_device->createPipeline(pd);
+        m_compositePipeline = m_device->CreatePipeline(pd);
     }
 
     // ========================================================================
     //  Grid resources
     // ========================================================================
 
-    void createGridResources() {
+    void CreateGridResources() {
         // Build geometry: 20x20 grid centred at origin on the XZ plane (y=0)
         std::vector<GridVertex> verts;
         generateGrid(verts, 10, 0.f);
@@ -739,17 +739,17 @@ private:
         vbd.usage       = rhi::BufferUsage::VertexBuffer;
         vbd.memoryUsage = rhi::MemoryUsage::CpuToGpu;
         vbd.debugName   = "GridVertexBuffer";
-        m_gridVertexBuffer = m_device->createBuffer(vbd);
-        m_gridVertexBuffer->uploadData(verts.data(), vbd.size);
+        m_gridVertexBuffer = m_device->CreateBuffer(vbd);
+        m_gridVertexBuffer->UploadData(verts.data(), vbd.size);
 
         auto vc = readFile("shaders/grid.vert.spv");
         auto fc = readFile("shaders/grid.frag.spv");
         rhi::ShaderDesc gvd; gvd.stage = rhi::ShaderStage::Vertex;
         gvd.code = (const uint32_t*)vc.data(); gvd.codeSize = vc.size(); gvd.entryPoint = "main";
-        m_gridVertShader = m_device->createShader(gvd);
+        m_gridVertShader = m_device->CreateShader(gvd);
         rhi::ShaderDesc gfd; gfd.stage = rhi::ShaderStage::Fragment;
         gfd.code = (const uint32_t*)fc.data(); gfd.codeSize = fc.size(); gfd.entryPoint = "main";
-        m_gridFragShader = m_device->createShader(gfd);
+        m_gridFragShader = m_device->CreateShader(gfd);
 
         rhi::PipelineDesc pd;
         pd.vertexShader   = m_gridVertShader.get();
@@ -767,27 +767,27 @@ private:
         rhi::ColorBlendAttachment ba{};
         pd.colorBlend.attachments = {ba, ba};
         pd.debugName = "GridPipeline";
-        m_gridPipeline = m_device->createPipeline(pd);
+        m_gridPipeline = m_device->CreatePipeline(pd);
     }
 
-    void createUniformBuffers() {
+    void CreateUniformBuffers() {
         rhi::BufferDesc bd;
         bd.usage = rhi::BufferUsage::UniformBuffer;
         bd.memoryUsage = rhi::MemoryUsage::CpuToGpu;
         bd.size = sizeof(SceneUBO);
         bd.debugName = "SceneUBO";
-        m_sceneUBO = m_device->createBuffer(bd);
+        m_sceneUBO = m_device->CreateBuffer(bd);
         bd.size = sizeof(LightUBO);
         bd.debugName = "LightUBO";
-        m_lightUBO = m_device->createBuffer(bd);
+        m_lightUBO = m_device->CreateBuffer(bd);
     }
 
-    void createSyncObjects() {
+    void CreateSyncObjects() {
         for (uint32_t i = 0; i < MAX_FRAMES; ++i) {
-            m_inFlightFences.push_back(m_device->createFence(true));
-            m_imageAvailableSems.push_back(m_device->createSemaphore());
-            m_renderFinishedSems.push_back(m_device->createSemaphore());
-            m_commandBuffers.push_back(m_device->createCommandBuffer());
+            m_inFlightFences.push_back(m_device->CreateFence(true));
+            m_imageAvailableSems.push_back(m_device->CreateSemaphore());
+            m_renderFinishedSems.push_back(m_device->CreateSemaphore());
+            m_commandBuffers.push_back(m_device->CreateCommandBuffer());
         }
     }
 
@@ -795,7 +795,7 @@ private:
     //  ImGui
     // ========================================================================
 
-    void initImGui() {
+    void InitImGui() {
         auto* vkDev = static_cast<rhi::vulkan::VulkanDevice*>(m_device.get());
         auto* vkRP  = static_cast<rhi::vulkan::VulkanRenderPass*>(m_compositeRenderPass.get());
 
@@ -807,7 +807,7 @@ private:
         pi.maxSets       = IMGUI_IMPL_VULKAN_MINIMUM_IMAGE_SAMPLER_POOL_SIZE;
         pi.poolSizeCount = 1;
         pi.pPoolSizes    = &ps;
-        vkCreateDescriptorPool(vkDev->getDevice(), &pi, nullptr, &m_imguiPool);
+        vkCreateDescriptorPool(vkDev->GetDevice(), &pi, nullptr, &m_imguiPool);
 
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
@@ -816,21 +816,21 @@ private:
 
         ImGui_ImplVulkan_InitInfo ii{};
         ii.ApiVersion     = VK_API_VERSION_1_2;
-        ii.Instance       = vkDev->getInstance();
-        ii.PhysicalDevice = vkDev->getPhysicalDevice();
-        ii.Device         = vkDev->getDevice();
-        ii.QueueFamily    = static_cast<uint32_t>(vkDev->getQueueFamilyIndices().graphics);
-        ii.Queue          = vkDev->getGraphicsQueue();
+        ii.Instance       = vkDev->GetInstance();
+        ii.PhysicalDevice = vkDev->GetPhysicalDevice();
+        ii.Device         = vkDev->GetDevice();
+        ii.QueueFamily    = static_cast<uint32_t>(vkDev->GetQueueFamilyIndices().graphics);
+        ii.Queue          = vkDev->GetGraphicsQueue();
         ii.DescriptorPool = m_imguiPool;
         ii.MinImageCount  = 2;
-        ii.ImageCount     = m_swapchain->getImageCount();
-        ii.PipelineInfoMain.RenderPass = vkRP->getHandle();
+        ii.ImageCount     = m_swapchain->GetImageCount();
+        ii.PipelineInfoMain.RenderPass = vkRP->GetHandle();
         ImGui_ImplVulkan_Init(&ii);
 
-        loadLightBillboardTexture();
+        LoadLightBillboardTexture();
     }
 
-    void cleanupImGui() {
+    void CleanupImGui() {
         auto* vkDev = static_cast<rhi::vulkan::VulkanDevice*>(m_device.get());
         if (m_lightBillboardTexID != VK_NULL_HANDLE) {
             ImGui_ImplVulkan_RemoveTexture(m_lightBillboardTexID);
@@ -840,7 +840,7 @@ private:
         ImGui_ImplVulkan_Shutdown();
         ImGui_ImplGlfw_Shutdown();
         ImGui::DestroyContext();
-        vkDestroyDescriptorPool(vkDev->getDevice(), m_imguiPool, nullptr);
+        vkDestroyDescriptorPool(vkDev->GetDevice(), m_imguiPool, nullptr);
         m_imguiPool = VK_NULL_HANDLE;
     }
 
@@ -850,7 +850,7 @@ private:
 
     // Load media/light.png and register it with ImGui as a billboard texture.
     // Must be called AFTER ImGui_ImplVulkan_Init() and AFTER m_linearSampler is created.
-    void loadLightBillboardTexture() {
+    void LoadLightBillboardTexture() {
         int w, h, comp;
         unsigned char* pixels = stbi_load("media/light.png", &w, &h, &comp, STBI_rgb_alpha);
         if (!pixels) {
@@ -865,8 +865,8 @@ private:
         sbd.usage       = rhi::BufferUsage::TransferSrc;
         sbd.memoryUsage = rhi::MemoryUsage::CpuToGpu;
         sbd.debugName   = "LightBillboardStaging";
-        auto stagingBuf = m_device->createBuffer(sbd);
-        stagingBuf->uploadData(pixels, sbd.size);
+        auto stagingBuf = m_device->CreateBuffer(sbd);
+        stagingBuf->UploadData(pixels, sbd.size);
         stbi_image_free(pixels);
 
         // Create GPU texture
@@ -876,61 +876,61 @@ private:
         td.format    = rhi::Format::R8G8B8A8_UNORM;
         td.usage     = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
         td.debugName = "LightBillboardTex";
-        m_lightBillboardTex = m_device->createTexture(td);
+        m_lightBillboardTex = m_device->CreateTexture(td);
 
         // Upload via one-shot command buffer
-        auto  cmdBuf = m_device->createCommandBuffer();
+        auto  cmdBuf = m_device->CreateCommandBuffer();
         auto* vkCmd  = static_cast<rhi::vulkan::VulkanCommandBuffer*>(cmdBuf.get());
         auto* vkTex  = static_cast<rhi::vulkan::VulkanTexture*>(m_lightBillboardTex.get());
 
-        cmdBuf->begin();
-        vkCmd->transitionImageLayout(vkTex->getHandle(), VK_FORMAT_R8G8B8A8_UNORM,
+        cmdBuf->Begin();
+        vkCmd->TransitionImageLayout(vkTex->GetHandle(), VK_FORMAT_R8G8B8A8_UNORM,
                                      VK_IMAGE_LAYOUT_UNDEFINED,
                                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        cmdBuf->copyBufferToTexture(stagingBuf.get(), m_lightBillboardTex.get(),
+        cmdBuf->CopyBufferToTexture(stagingBuf.get(), m_lightBillboardTex.get(),
                                     0, {0,0,0},
                                     {static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1});
-        vkCmd->transitionImageLayout(vkTex->getHandle(), VK_FORMAT_R8G8B8A8_UNORM,
+        vkCmd->TransitionImageLayout(vkTex->GetHandle(), VK_FORMAT_R8G8B8A8_UNORM,
                                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        cmdBuf->end();
-        m_device->submitCommandBuffer(cmdBuf.get());
-        m_device->waitIdle();
+        cmdBuf->End();
+        m_device->SubmitCommandBuffer(cmdBuf.get());
+        m_device->WaitIdle();
 
         // Register with ImGui so it can be used as an image texture
         auto* vkSampler = static_cast<rhi::vulkan::VulkanSampler*>(m_linearSampler.get());
         m_lightBillboardTexID = ImGui_ImplVulkan_AddTexture(
-            vkSampler->getHandle(),
-            vkTex->getImageView(),
+            vkSampler->GetHandle(),
+            vkTex->GetImageView(),
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
     // Free-fly camera: returns current position
-    Vec3 cameraPosition() const { return m_camPos; }
+    Vec3 CameraPosition() const { return m_camPos; }
 
     // Camera forward/right/up from yaw+pitch
-    Vec3 camForward() const {
+    Vec3 CamForward() const {
         return Vec3{
             std::cos(m_camPitch) * std::sin(m_camYaw),
             std::sin(m_camPitch),
             std::cos(m_camPitch) * std::cos(m_camYaw)
         }.normalized();
     }
-    Vec3 camRight() const {
-        return cross(camForward(), {0,1,0}).normalized();
+    Vec3 CamRight() const {
+        return cross(CamForward(), {0,1,0}).normalized();
     }
 
-    Mat4 buildView() const {
-        Vec3 fwd = camForward();
+    Mat4 BuildView() const {
+        Vec3 fwd = CamForward();
         return lookAt(m_camPos, m_camPos + fwd, {0,1,0});
     }
 
     // Update free-fly camera each frame
-    void updateCamera(float dt) {
+    void UpdateCamera(float dt) {
         if (ImGui::GetIO().WantCaptureKeyboard) return;
 
-        Vec3 fwd   = camForward();
-        Vec3 right = camRight();
+        Vec3 fwd   = CamForward();
+        Vec3 right = CamRight();
         float speed = m_camSpeed * dt;
         // Holding Shift doubles speed
         if (glfwGetKey(m_window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) speed *= 3.f;
@@ -970,13 +970,13 @@ private:
         m_rmb = rmbNow;
     }
 
-    Mat4 getLightSpaceMatrix() const {
+    Mat4 GetLightSpaceMatrix() const {
         Vec3 lp = Vec3{-1,-1,-1} * -10.f;
         return multiply(ortho(-10.f,10.f,-10.f,10.f,0.1f,50.f),
                         lookAt(lp, {0,0,0}, {0,1,0}));
     }
 
-    void updateUniforms() {
+    void UpdateUniforms() {
         Vec3 cam = m_camPos;
 
         SceneUBO su;
@@ -984,9 +984,9 @@ private:
         float amb       = m_settings.ambientIntensity;
         su.ambientColor = {amb, amb, amb*1.67f, m_settings.shadowBias};
         su.objectColor  = {1.f, 1.f, 1.f, m_settings.bloomThreshold};
-        void* p = m_sceneUBO->map();
+        void* p = m_sceneUBO->Map();
         memcpy(p, &su, sizeof(su));
-        m_sceneUBO->unmap();
+        m_sceneUBO->Unmap();
 
         LightUBO lu; lu.numLights = 3;
         float lt = m_settings.animateLights ? m_time : 0.f;
@@ -1016,27 +1016,27 @@ private:
         lu.lights[2].color    = {m_settings.pl2Color.x,m_settings.pl2Color.y,
                                   m_settings.pl2Color.z,m_settings.pl2Intensity};
         lu.lights[2].params   = {4,0,0,0};
-        void* lp = m_lightUBO->map();
+        void* lp = m_lightUBO->Map();
         memcpy(lp, &lu, sizeof(lu));
-        m_lightUBO->unmap();
+        m_lightUBO->Unmap();
     }
 
     // ========================================================================
     //  Scene rendering (iterates scene objects)
     // ========================================================================
 
-    void drawSceneObjects(rhi::CommandBuffer* cmd,
+    void DrawSceneObjects(rhi::CommandBuffer* cmd,
                           const Mat4& view, const Mat4& proj,
                           const Mat4& lightSpace, bool shadowPass) {
         Mat4 viewProj = multiply(proj, view);
         for (const auto& obj : m_scene.objects) {
             if (!obj.visible) continue;
-            Mat4 model = obj.transform.toMatrix();
+            Mat4 model = obj.transform.ToMatrix();
             if (shadowPass) {
                 ShadowPushConstants spc;
                 spc.lightSpaceMatrix = lightSpace;
                 spc.model            = model;
-                cmd->pushConstants(rhi::ShaderStage::Vertex, 0, sizeof(spc), &spc);
+                cmd->PushConstants(rhi::ShaderStage::Vertex, 0, sizeof(spc), &spc);
             } else {
                 LightingPushConstants lpc;
                 lpc.model            = model;
@@ -1046,10 +1046,10 @@ private:
                                         obj.material.color.y,
                                         obj.material.color.z, 1.f};
                 // Both stages: vertex reads model/viewProj/lightSpace, fragment reads objectColor
-                cmd->pushConstants(rhi::ShaderStage::Vertex | rhi::ShaderStage::Fragment,
+                cmd->PushConstants(rhi::ShaderStage::Vertex | rhi::ShaderStage::Fragment,
                                    0, sizeof(lpc), &lpc);
             }
-            cmd->drawIndexed(obj.mesh.indexCount, 1, obj.mesh.indexOffset, 0, 0);
+            cmd->DrawIndexed(obj.mesh.indexCount, 1, obj.mesh.indexOffset, 0, 0);
         }
     }
 
@@ -1057,111 +1057,111 @@ private:
     //  Command buffer recording
     // ========================================================================
 
-    void recordCommandBuffer(rhi::CommandBuffer* cmd, uint32_t imageIndex) {
-        cmd->begin();
-        auto ext  = m_swapchain->getExtent();
+    void RecordCommandBuffer(rhi::CommandBuffer* cmd, uint32_t imageIndex) {
+        cmd->Begin();
+        auto ext  = m_swapchain->GetExtent();
         float asp = (float)ext.width / (float)ext.height;
         Vec3  cam = m_camPos;
-        Mat4  view= buildView();
+        Mat4  view= BuildView();
         Mat4  proj= perspective(0.785f, asp, 0.1f, 100.f);
-        Mat4  ls  = getLightSpaceMatrix();
+        Mat4  ls  = GetLightSpaceMatrix();
 
-        cmd->bindVertexBuffer(m_vertexBuffer.get());
-        cmd->bindIndexBuffer(m_indexBuffer.get(), rhi::IndexType::Uint32);
+        cmd->BindVertexBuffer(m_vertexBuffer.get());
+        cmd->BindIndexBuffer(m_indexBuffer.get(), rhi::IndexType::Uint32);
 
         // Pass 1: Shadow
         rhi::ClearDepthStencilValue dc{1.f, 0};
-        cmd->beginRenderPass(m_shadowRenderPass.get(), {m_shadowMap.get()}, nullptr, {}, &dc);
+        cmd->BeginRenderPass(m_shadowRenderPass.get(), {m_shadowMap.get()}, nullptr, {}, &dc);
         if (m_settings.shadowsEnabled) {
-            cmd->setViewport(0,0,(float)SHADOW_MAP_SIZE,(float)SHADOW_MAP_SIZE,0.f,1.f);
-            cmd->setScissor(0,0,SHADOW_MAP_SIZE,SHADOW_MAP_SIZE);
-            cmd->bindPipeline(m_shadowPipeline.get());
-            drawSceneObjects(cmd, view, proj, ls, true);
+            cmd->SetViewport(0,0,(float)SHADOW_MAP_SIZE,(float)SHADOW_MAP_SIZE,0.f,1.f);
+            cmd->SetScissor(0,0,SHADOW_MAP_SIZE,SHADOW_MAP_SIZE);
+            cmd->BindPipeline(m_shadowPipeline.get());
+            DrawSceneObjects(cmd, view, proj, ls, true);
         }
-        cmd->endRenderPass();
+        cmd->EndRenderPass();
 
         // Pass 2: Lighting (HDR)
         std::vector<rhi::Texture*>        lca = {m_hdrColorBuffer.get(), m_brightBuffer.get()};
         std::vector<rhi::ClearColorValue> lcc = {{0.02f,0.02f,0.03f,1.f},{0,0,0,1.f}};
-        cmd->beginRenderPass(m_lightingRenderPass.get(), lca, m_depthBuffer.get(), lcc, &dc);
+        cmd->BeginRenderPass(m_lightingRenderPass.get(), lca, m_depthBuffer.get(), lcc, &dc);
         if (m_settings.lightingEnabled) {
-            cmd->setViewport(0,0,(float)ext.width,(float)ext.height,0.f,1.f);
-            cmd->setScissor(0,0,ext.width,ext.height);
-            cmd->bindPipeline(m_lightingPipeline.get());
-            cmd->bindTexture(0,0,m_shadowMap.get(),  m_shadowSampler.get());
-            cmd->bindUniformBuffer(0,1,m_sceneUBO.get());
-            cmd->bindUniformBuffer(0,2,m_lightUBO.get());
-            drawSceneObjects(cmd, view, proj, ls, false);
+            cmd->SetViewport(0,0,(float)ext.width,(float)ext.height,0.f,1.f);
+            cmd->SetScissor(0,0,ext.width,ext.height);
+            cmd->BindPipeline(m_lightingPipeline.get());
+            cmd->BindTexture(0,0,m_shadowMap.get(),  m_shadowSampler.get());
+            cmd->BindUniformBuffer(0,1,m_sceneUBO.get());
+            cmd->BindUniformBuffer(0,2,m_lightUBO.get());
+            DrawSceneObjects(cmd, view, proj, ls, false);
         }
 
         // Grid overlay (drawn inside the same HDR lighting pass)
         if (m_settings.showGrid) {
-            cmd->bindPipeline(m_gridPipeline.get());
-            cmd->bindVertexBuffer(m_gridVertexBuffer.get());
+            cmd->BindPipeline(m_gridPipeline.get());
+            cmd->BindVertexBuffer(m_gridVertexBuffer.get());
             GridPushConstants gpc;
             gpc.viewProj = multiply(proj, view);
-            cmd->pushConstants(rhi::ShaderStage::Vertex, 0, sizeof(gpc), &gpc);
-            cmd->draw(m_gridVertexCount, 1, 0, 0);
+            cmd->PushConstants(rhi::ShaderStage::Vertex, 0, sizeof(gpc), &gpc);
+            cmd->Draw(m_gridVertexCount, 1, 0, 0);
             // Restore scene vertex/index buffers for anything drawn after
-            cmd->bindVertexBuffer(m_vertexBuffer.get());
-            cmd->bindIndexBuffer(m_indexBuffer.get(), rhi::IndexType::Uint32);
+            cmd->BindVertexBuffer(m_vertexBuffer.get());
+            cmd->BindIndexBuffer(m_indexBuffer.get(), rhi::IndexType::Uint32);
         }
-        cmd->endRenderPass();
+        cmd->EndRenderPass();
 
         // Passes 3 & 4: Blur (ping-pong)
         if (m_settings.bloomEnabled) {
             BlurPushConstants bpc;
             bpc.blurScale = m_settings.blurScale;
 
-            cmd->beginRenderPass(m_blurRenderPass.get(), {m_blurBufferA.get()}, nullptr, {}, nullptr);
-            cmd->setViewport(0,0,(float)ext.width/2,(float)ext.height/2,0.f,1.f);
-            cmd->setScissor(0,0,ext.width/2,ext.height/2);
-            cmd->bindPipeline(m_blurPipeline.get());
-            cmd->bindTexture(0,0,m_brightBuffer.get(), m_linearSampler.get());
+            cmd->BeginRenderPass(m_blurRenderPass.get(), {m_blurBufferA.get()}, nullptr, {}, nullptr);
+            cmd->SetViewport(0,0,(float)ext.width/2,(float)ext.height/2,0.f,1.f);
+            cmd->SetScissor(0,0,ext.width/2,ext.height/2);
+            cmd->BindPipeline(m_blurPipeline.get());
+            cmd->BindTexture(0,0,m_brightBuffer.get(), m_linearSampler.get());
             bpc.directionX=1.f; bpc.directionY=0.f;
-            cmd->pushConstants(rhi::ShaderStage::Fragment,0,sizeof(bpc),&bpc);
-            cmd->draw(3,1,0,0);
-            cmd->endRenderPass();
+            cmd->PushConstants(rhi::ShaderStage::Fragment,0,sizeof(bpc),&bpc);
+            cmd->Draw(3,1,0,0);
+            cmd->EndRenderPass();
 
-            cmd->beginRenderPass(m_blurRenderPass.get(), {m_blurBufferB.get()}, nullptr, {}, nullptr);
-            cmd->setViewport(0,0,(float)ext.width/2,(float)ext.height/2,0.f,1.f);
-            cmd->setScissor(0,0,ext.width/2,ext.height/2);
-            cmd->bindPipeline(m_blurPipeline.get());
-            cmd->bindTexture(0,0,m_blurBufferA.get(), m_linearSampler.get());
+            cmd->BeginRenderPass(m_blurRenderPass.get(), {m_blurBufferB.get()}, nullptr, {}, nullptr);
+            cmd->SetViewport(0,0,(float)ext.width/2,(float)ext.height/2,0.f,1.f);
+            cmd->SetScissor(0,0,ext.width/2,ext.height/2);
+            cmd->BindPipeline(m_blurPipeline.get());
+            cmd->BindTexture(0,0,m_blurBufferA.get(), m_linearSampler.get());
             bpc.directionX=0.f; bpc.directionY=1.f;
-            cmd->pushConstants(rhi::ShaderStage::Fragment,0,sizeof(bpc),&bpc);
-            cmd->draw(3,1,0,0);
-            cmd->endRenderPass();
+            cmd->PushConstants(rhi::ShaderStage::Fragment,0,sizeof(bpc),&bpc);
+            cmd->Draw(3,1,0,0);
+            cmd->EndRenderPass();
         }
 
         // Pass 5: Composite → swapchain (+ ImGui on top)
-        cmd->beginRenderPass(m_compositeRenderPass.get(),
-                             {m_swapchain->getTexture(imageIndex)}, nullptr, {}, nullptr);
-        cmd->setViewport(0,0,(float)ext.width,(float)ext.height,0.f,1.f);
-        cmd->setScissor(0,0,ext.width,ext.height);
-        cmd->bindPipeline(m_compositePipeline.get());
-        cmd->bindTexture(0,0,m_hdrColorBuffer.get(), m_linearSampler.get());
-        cmd->bindTexture(0,1,m_blurBufferB.get(),    m_linearSampler.get());
+        cmd->BeginRenderPass(m_compositeRenderPass.get(),
+                             {m_swapchain->GetTexture(imageIndex)}, nullptr, {}, nullptr);
+        cmd->SetViewport(0,0,(float)ext.width,(float)ext.height,0.f,1.f);
+        cmd->SetScissor(0,0,ext.width,ext.height);
+        cmd->BindPipeline(m_compositePipeline.get());
+        cmd->BindTexture(0,0,m_hdrColorBuffer.get(), m_linearSampler.get());
+        cmd->BindTexture(0,1,m_blurBufferB.get(),    m_linearSampler.get());
         CompositePushConstants cpc;
         cpc.bloomIntensity = m_settings.bloomEnabled ? m_settings.bloomIntensity : 0.f;
         cpc.exposure       = m_settings.exposure;
         cpc.gamma          = m_settings.gamma;
-        cmd->pushConstants(rhi::ShaderStage::Fragment,0,sizeof(cpc),&cpc);
-        cmd->draw(3,1,0,0);
+        cmd->PushConstants(rhi::ShaderStage::Fragment,0,sizeof(cpc),&cpc);
+        cmd->Draw(3,1,0,0);
 
         ImGui_ImplVulkan_RenderDrawData(
             ImGui::GetDrawData(),
-            static_cast<rhi::vulkan::VulkanCommandBuffer*>(cmd)->getHandle());
+            static_cast<rhi::vulkan::VulkanCommandBuffer*>(cmd)->GetHandle());
 
-        cmd->endRenderPass();
-        cmd->end();
+        cmd->EndRenderPass();
+        cmd->End();
     }
 
     // ========================================================================
     //  ImGui panels
     // ========================================================================
 
-    void buildImGui(float screenW, float screenH, const Mat4& view, const Mat4& proj) {
+    void BuildImGui(float screenW, float screenH, const Mat4& view, const Mat4& proj) {
         ImGui_ImplVulkan_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
@@ -1308,7 +1308,7 @@ private:
         }
         ImGui::End();
 
-        // Gizmo overlay (drawn into ImGui foreground draw list)
+        // Gizmo overlay (drawn into ImGui foreground Draw list)
         if (m_scene.selected >= 0 && m_scene.selected < (int)m_scene.objects.size()) {
             m_gizmo.render(m_scene.objects[m_scene.selected],
                            m_camPos, view, proj, screenW, screenH);
@@ -1321,7 +1321,7 @@ private:
             m_lightGizmo.render(lightAdapter, m_camPos, view, proj, screenW, screenH);
         }
 
-        // Light billboards – drawn via ImGui foreground draw list
+        // Light billboards – drawn via ImGui foreground Draw list
         if (m_lightBillboardTexID != VK_NULL_HANDLE) {
             ImDrawList* dl = ImGui::GetForegroundDrawList();
             for (int i = 0; i < (int)m_lights.size(); ++i) {
@@ -1355,7 +1355,7 @@ private:
     //  Main loop
     // ========================================================================
 
-    void mainLoop() {
+    void MainLoop() {
         auto lastTime = std::chrono::high_resolution_clock::now();
         while (!glfwWindowShouldClose(m_window)) {
             glfwPollEvents();
@@ -1364,7 +1364,7 @@ private:
             lastTime = now;
             m_time  += dt;
 
-            updateCamera(dt);
+            UpdateCamera(dt);
 
             // Update mouse button state
             bool lmbNow   = glfwGetMouseButton(m_window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
@@ -1372,11 +1372,11 @@ private:
             m_lmbDown     = lmbNow;
             m_prevLMB     = lmbNow;
 
-            auto  ext = m_swapchain->getExtent();
+            auto  ext = m_swapchain->GetExtent();
             float sw  = (float)ext.width;
             float sh  = (float)ext.height;
             Vec3  cam = m_camPos;
-            Mat4  view= buildView();
+            Mat4  view= BuildView();
             Mat4  proj= perspective(0.785f, sw/sh, 0.1f, 100.f);
 
             // Gizmo interaction for selected object
@@ -1424,7 +1424,7 @@ private:
 
                 if (!lightPicked) {
                     Vec3 ray = screenToWorldRay((float)mx, (float)my, sw, sh, view, proj);
-                    int  hit = m_scene.pickObject(cam, ray);
+                    int  hit = m_scene.PickObject(cam, ray);
                     if (hit >= 0) m_selectedLight = -1;
                     m_scene.selected = hit;
                 }
@@ -1442,34 +1442,34 @@ private:
                 }
             }
 
-            buildImGui(sw, sh, view, proj);
-            drawFrame();
+            BuildImGui(sw, sh, view, proj);
+            DrawFrame();
         }
-        m_device->waitIdle();
+        m_device->WaitIdle();
     }
 
     // ========================================================================
     //  Draw frame
     // ========================================================================
 
-    void drawFrame() {
-        m_device->waitForFence(m_inFlightFences[m_currentFrame].get());
-        int32_t imgIdx = m_swapchain->acquireNextImage(m_imageAvailableSems[m_currentFrame].get());
-        if (imgIdx < 0 || m_swapchain->needsRecreation() || m_framebufferResized) {
+    void DrawFrame() {
+        m_device->WaitForFence(m_inFlightFences[m_currentFrame].get());
+        int32_t imgIdx = m_swapchain->AcquireNextImage(m_imageAvailableSems[m_currentFrame].get());
+        if (imgIdx < 0 || m_swapchain->NeedsRecreation() || m_framebufferResized) {
             m_framebufferResized = false;
-            recreateSwapchain();
+            RecreateSwapchain();
             return;
         }
-        m_device->resetFence(m_inFlightFences[m_currentFrame].get());
-        updateUniforms();
+        m_device->ResetFence(m_inFlightFences[m_currentFrame].get());
+        UpdateUniforms();
         auto* cmd = m_commandBuffers[m_currentFrame].get();
-        cmd->reset();
-        recordCommandBuffer(cmd, static_cast<uint32_t>(imgIdx));
+        cmd->Reset();
+        RecordCommandBuffer(cmd, static_cast<uint32_t>(imgIdx));
         std::vector<rhi::Semaphore*> ws = {m_imageAvailableSems[m_currentFrame].get()};
         std::vector<rhi::Semaphore*> ss = {m_renderFinishedSems[m_currentFrame].get()};
-        m_device->submitCommandBuffer(cmd, m_inFlightFences[m_currentFrame].get(), ws, ss);
-        bool ok = m_swapchain->present(m_renderFinishedSems[m_currentFrame].get());
-        if (!ok || m_swapchain->needsRecreation()) recreateSwapchain();
+        m_device->SubmitCommandBuffer(cmd, m_inFlightFences[m_currentFrame].get(), ws, ss);
+        bool ok = m_swapchain->Present(m_renderFinishedSems[m_currentFrame].get());
+        if (!ok || m_swapchain->NeedsRecreation()) RecreateSwapchain();
         m_currentFrame = (m_currentFrame + 1) % MAX_FRAMES;
     }
 
@@ -1477,42 +1477,42 @@ private:
     //  Swapchain recreation
     // ========================================================================
 
-    void recreateSwapchain() {
+    void RecreateSwapchain() {
         int w=0, h=0;
         glfwGetFramebufferSize(m_window, &w, &h);
         while (w==0 || h==0) { glfwGetFramebufferSize(m_window,&w,&h); glfwWaitEvents(); }
-        m_device->waitIdle();
-        m_swapchain->resize({(uint32_t)w, (uint32_t)h});
-        auto ext = m_swapchain->getExtent();
+        m_device->WaitIdle();
+        m_swapchain->Resize({(uint32_t)w, (uint32_t)h});
+        auto ext = m_swapchain->GetExtent();
 
         rhi::TextureDesc cd;
         cd.type = rhi::TextureType::Texture2D; cd.format = rhi::Format::R16G16B16A16_FLOAT;
         cd.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
         cd.extent = {ext.width, ext.height, 1};
-        cd.debugName = "HDRColorBuffer"; m_hdrColorBuffer = m_device->createTexture(cd);
-        cd.debugName = "BrightBuffer";   m_brightBuffer   = m_device->createTexture(cd);
+        cd.debugName = "HDRColorBuffer"; m_hdrColorBuffer = m_device->CreateTexture(cd);
+        cd.debugName = "BrightBuffer";   m_brightBuffer   = m_device->CreateTexture(cd);
 
         rhi::TextureDesc dd;
         dd.type = rhi::TextureType::Texture2D; dd.format = rhi::Format::D32_FLOAT;
         dd.usage = rhi::TextureUsage::DepthStencilAttachment;
         dd.extent = {ext.width, ext.height, 1}; dd.debugName = "DepthBuffer";
-        m_depthBuffer = m_device->createTexture(dd);
+        m_depthBuffer = m_device->CreateTexture(dd);
 
         rhi::TextureDesc bd;
         bd.type = rhi::TextureType::Texture2D; bd.format = rhi::Format::R16G16B16A16_FLOAT;
         bd.usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled;
         bd.extent = {ext.width/2, ext.height/2, 1};
-        bd.debugName = "BlurBufferA"; m_blurBufferA = m_device->createTexture(bd);
-        bd.debugName = "BlurBufferB"; m_blurBufferB = m_device->createTexture(bd);
+        bd.debugName = "BlurBufferA"; m_blurBufferA = m_device->CreateTexture(bd);
+        bd.debugName = "BlurBufferB"; m_blurBufferB = m_device->CreateTexture(bd);
     }
 
     // ========================================================================
     //  Cleanup
     // ========================================================================
 
-    void cleanup() {
-        m_device->waitIdle();
-        cleanupImGui();
+    void Cleanup() {
+        m_device->WaitIdle();
+        CleanupImGui();
         glfwDestroyWindow(m_window);
         glfwTerminate();
     }
@@ -1525,7 +1525,7 @@ private:
 int main() {
     try {
         AdvancedLightingDemo app;
-        app.run();
+        app.Run();
     } catch (const std::exception& e) {
         std::cerr << "Fatal error: " << e.what() << "\n";
         return 1;

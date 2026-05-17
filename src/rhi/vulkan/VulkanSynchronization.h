@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "../Synchronization.h"
 #include "VulkanTypes.h"
@@ -13,12 +13,12 @@ public:
     VulkanFence(VulkanDevice& device, bool signaled = false);
     ~VulkanFence() override;
 
-    void wait(uint64_t timeout = UINT64_MAX) override;
-    void reset() override;
-    bool isSignaled() const override;
+    void Wait(uint64_t timeout = UINT64_MAX) override;
+    void Reset() override;
+    bool IsSignaled() const override;
 
     // Vulkan-specific
-    VkFence getHandle() const { return m_fence; }
+    VkFence GetHandle() const { return m_fence; }
 
 private:
     VulkanDevice& m_device;
@@ -31,7 +31,7 @@ public:
     ~VulkanSemaphore() override;
 
     // Vulkan-specific
-    VkSemaphore getHandle() const { return m_semaphore; }
+    VkSemaphore GetHandle() const { return m_semaphore; }
 
 private:
     VulkanDevice& m_device;
@@ -43,12 +43,12 @@ public:
     VulkanTimelineSemaphore(VulkanDevice& device, uint64_t initialValue = 0);
     ~VulkanTimelineSemaphore() override;
 
-    uint64_t getValue() const override;
-    void signal(uint64_t value) override;
-    void wait(uint64_t value, uint64_t timeout = UINT64_MAX) override;
+    uint64_t GetValue() const override;
+    void Signal(uint64_t value) override;
+    void Wait(uint64_t value, uint64_t timeout = UINT64_MAX) override;
 
     // Vulkan-specific
-    VkSemaphore getHandle() const { return m_semaphore; }
+    VkSemaphore GetHandle() const { return m_semaphore; }
 
 private:
     VulkanDevice& m_device;
