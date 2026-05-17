@@ -10,6 +10,7 @@ find_package(glfw3 REQUIRED)
 find_package(vk-bootstrap REQUIRED)
 find_package(VulkanMemoryAllocator REQUIRED)
 find_package(imgui REQUIRED)
+find_package(stb REQUIRED)
 
 # Determine imgui bindings directory from the Conan package folder
 if(DEFINED imgui_PACKAGE_FOLDER_RELEASE)
@@ -108,7 +109,7 @@ foreach(SAMPLE ${SAMPLE_DIRS})
                 ${IMGUI_BINDINGS_DIR}/imgui_impl_vulkan.cpp
                 ${IMGUI_BINDINGS_DIR}/imgui_impl_glfw.cpp
             )
-            target_link_libraries(${SAMPLE_TARGET_NAME} PRIVATE imgui::imgui)
+            target_link_libraries(${SAMPLE_TARGET_NAME} PRIVATE imgui::imgui stb::stb)
             target_include_directories(${SAMPLE_TARGET_NAME} PRIVATE
                 ${IMGUI_BINDINGS_DIR}
                 ${imgui_PACKAGE_FOLDER_RELEASE}/include

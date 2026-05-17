@@ -25,6 +25,9 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_vulkan.h"
 
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+
 // Engine headers
 #include "math_utils.h"
 #include "scene.h"
@@ -113,6 +116,15 @@ struct LightUBO {
 // ============================================================================
 // Debug / tweak settings
 // ============================================================================
+
+// ============================================================================
+// Light scene object – wraps a moveable point light for gizmo / billboard use
+// ============================================================================
+
+struct LightObject {
+    std::string name;
+    Vec3        position;
+};
 
 struct DebugSettings {
     bool  shadowsEnabled    = true;
@@ -339,6 +351,15 @@ private:
     Gizmo         m_gizmo;
     DebugSettings m_settings;
 
+    // --- Lights ---
+    std::vector<LightObject>      m_lights;
+    int                           m_selectedLight   = -1;
+    Gizmo                         m_lightGizmo;
+
+    // --- Billboard texture ---
+    std::unique_ptr<rhi::Texture> m_lightBillboardTex;
+    VkDescriptorSet               m_lightBillboardTexID = VK_NULL_HANDLE;
+
     // --- Mouse state for gizmo ---
     bool m_prevLMB     = false;
     bool m_lmbDown     = false;
@@ -441,6 +462,11 @@ private:
         sphMat.metallic  = 0.7f;
         sphMat.roughness = 0.2f;
         m_scene.addObject("Sphere", MeshType::Sphere, m_sphereMesh, sphT, sphMat);
+
+        // Point lights - selectable via billboard in the viewport
+        // Positions match the t=0 start of the animation loop
+        m_lights.push_back({"Point Light 1", {3.f, 1.f, 0.f}});
+        m_lights.push_back({"Point Light 2", {-2.5f, 1.1f, 0.f}});
     }
 
     // ========================================================================
@@ -800,10 +826,17 @@ private:
         ii.ImageCount     = m_swapchain->getImageCount();
         ii.PipelineInfoMain.RenderPass = vkRP->getHandle();
         ImGui_ImplVulkan_Init(&ii);
+
+        loadLightBillboardTexture();
     }
 
     void cleanupImGui() {
         auto* vkDev = static_cast<rhi::vulkan::VulkanDevice*>(m_device.get());
+        if (m_lightBillboardTexID != VK_NULL_HANDLE) {
+            ImGui_ImplVulkan_RemoveTexture(m_lightBillboardTexID);
+            m_lightBillboardTexID = VK_NULL_HANDLE;
+        }
+        m_lightBillboardTex.reset();
         ImGui_ImplVulkan_Shutdown();
         ImGui_ImplGlfw_Shutdown();
         ImGui::DestroyContext();
@@ -814,6 +847,63 @@ private:
     // ========================================================================
     //  Per-frame helpers
     // ========================================================================
+
+    // Load media/light.png and register it with ImGui as a billboard texture.
+    // Must be called AFTER ImGui_ImplVulkan_Init() and AFTER m_linearSampler is created.
+    void loadLightBillboardTexture() {
+        int w, h, comp;
+        unsigned char* pixels = stbi_load("media/light.png", &w, &h, &comp, STBI_rgb_alpha);
+        if (!pixels) {
+            std::cerr << "[Billboard] Failed to load media/light.png: "
+                      << stbi_failure_reason() << "\n";
+            return;
+        }
+
+        // Staging buffer
+        rhi::BufferDesc sbd;
+        sbd.size        = static_cast<uint64_t>(w) * h * 4;
+        sbd.usage       = rhi::BufferUsage::TransferSrc;
+        sbd.memoryUsage = rhi::MemoryUsage::CpuToGpu;
+        sbd.debugName   = "LightBillboardStaging";
+        auto stagingBuf = m_device->createBuffer(sbd);
+        stagingBuf->uploadData(pixels, sbd.size);
+        stbi_image_free(pixels);
+
+        // Create GPU texture
+        rhi::TextureDesc td;
+        td.type      = rhi::TextureType::Texture2D;
+        td.extent    = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1};
+        td.format    = rhi::Format::R8G8B8A8_UNORM;
+        td.usage     = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
+        td.debugName = "LightBillboardTex";
+        m_lightBillboardTex = m_device->createTexture(td);
+
+        // Upload via one-shot command buffer
+        auto  cmdBuf = m_device->createCommandBuffer();
+        auto* vkCmd  = static_cast<rhi::vulkan::VulkanCommandBuffer*>(cmdBuf.get());
+        auto* vkTex  = static_cast<rhi::vulkan::VulkanTexture*>(m_lightBillboardTex.get());
+
+        cmdBuf->begin();
+        vkCmd->transitionImageLayout(vkTex->getHandle(), VK_FORMAT_R8G8B8A8_UNORM,
+                                     VK_IMAGE_LAYOUT_UNDEFINED,
+                                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        cmdBuf->copyBufferToTexture(stagingBuf.get(), m_lightBillboardTex.get(),
+                                    0, {0,0,0},
+                                    {static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1});
+        vkCmd->transitionImageLayout(vkTex->getHandle(), VK_FORMAT_R8G8B8A8_UNORM,
+                                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        cmdBuf->end();
+        m_device->submitCommandBuffer(cmdBuf.get());
+        m_device->waitIdle();
+
+        // Register with ImGui so it can be used as an image texture
+        auto* vkSampler = static_cast<rhi::vulkan::VulkanSampler*>(m_linearSampler.get());
+        m_lightBillboardTexID = ImGui_ImplVulkan_AddTexture(
+            vkSampler->getHandle(),
+            vkTex->getImageView(),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
 
     // Free-fly camera: returns current position
     Vec3 cameraPosition() const { return m_camPos; }
@@ -904,14 +994,25 @@ private:
         lu.lights[0].color    = {m_settings.dirLightColor.x,m_settings.dirLightColor.y,
                                   m_settings.dirLightColor.z,m_settings.dirLightIntensity};
         lu.lights[0].params   = {0,0,0,0};
-        float a1 = lt*2.f;
-        lu.lights[1].position = {std::cos(a1)*3.f,1.f+std::sin(lt)*0.5f,std::sin(a1)*3.f,1};
+
+        // Point Light 1: animate or use m_lights position (gizmo-controlled)
+        Vec3 pl1AnimPos = {std::cos(lt*2.f)*3.f,
+                           1.f+std::sin(lt)*0.5f,
+                           std::sin(lt*2.f)*3.f};
+        if (m_settings.animateLights) m_lights[0].position = pl1AnimPos;
+        lu.lights[1].position = {m_lights[0].position.x, m_lights[0].position.y,
+                                  m_lights[0].position.z, 1};
         lu.lights[1].color    = {m_settings.pl1Color.x,m_settings.pl1Color.y,
                                   m_settings.pl1Color.z,m_settings.pl1Intensity};
         lu.lights[1].params   = {5,0,0,0};
-        float a2 = lt*1.5f+PI;
-        lu.lights[2].position = {std::cos(a2)*2.5f,0.8f+std::cos(lt*1.2f)*0.3f,
-                                  std::sin(a2)*2.5f,1};
+
+        // Point Light 2: animate or use m_lights position (gizmo-controlled)
+        Vec3 pl2AnimPos = {std::cos(lt*1.5f+PI)*2.5f,
+                           0.8f+std::cos(lt*1.2f)*0.3f,
+                           std::sin(lt*1.5f+PI)*2.5f};
+        if (m_settings.animateLights) m_lights[1].position = pl2AnimPos;
+        lu.lights[2].position = {m_lights[1].position.x, m_lights[1].position.y,
+                                  m_lights[1].position.z, 1};
         lu.lights[2].color    = {m_settings.pl2Color.x,m_settings.pl2Color.y,
                                   m_settings.pl2Color.z,m_settings.pl2Intensity};
         lu.lights[2].params   = {4,0,0,0};
@@ -1076,7 +1177,21 @@ private:
             ImGui::PushID(i);
             if (ImGui::Selectable(m_scene.objects[i].name.c_str(), sel)) {
                 m_scene.selected = sel ? -1 : i;
+                if (m_scene.selected >= 0) m_selectedLight = -1;
                 m_gizmo.isDragging = false;
+            }
+            ImGui::PopID();
+        }
+        ImGui::Separator();
+        ImGui::Text("Lights (%d)", (int)m_lights.size());
+        ImGui::Separator();
+        for (int i = 0; i < (int)m_lights.size(); ++i) {
+            bool sel = (m_selectedLight == i);
+            ImGui::PushID(1000 + i);
+            if (ImGui::Selectable(m_lights[i].name.c_str(), sel)) {
+                m_selectedLight = sel ? -1 : i;
+                if (m_selectedLight >= 0) m_scene.selected = -1;
+                m_lightGizmo.isDragging = false;
             }
             ImGui::PopID();
         }
@@ -1113,8 +1228,26 @@ private:
                 ImGui::SliderFloat("Metallic",  &obj.material.metallic,  0.f, 1.f);
                 ImGui::SliderFloat("Roughness", &obj.material.roughness, 0.f, 1.f);
             }
+        } else if (m_selectedLight >= 0 && m_selectedLight < (int)m_lights.size()) {
+            auto& light = m_lights[m_selectedLight];
+            ImGui::Text("%s", light.name.c_str());
+            ImGui::Separator();
+            ImGui::TextDisabled("Gizmo: Translate");
+            ImGui::Separator();
+            if (ImGui::CollapsingHeader("Position", ImGuiTreeNodeFlags_DefaultOpen)) {
+                ImGui::DragFloat3("Position##L", &light.position.x, 0.01f);
+            }
+            if (ImGui::CollapsingHeader("Light Properties", ImGuiTreeNodeFlags_DefaultOpen)) {
+                if (m_selectedLight == 0) {
+                    ImGui::ColorEdit3("Color##L",      &m_settings.pl1Color.x);
+                    ImGui::SliderFloat("Intensity##L", &m_settings.pl1Intensity, 0.f, 10.f);
+                } else {
+                    ImGui::ColorEdit3("Color##L",      &m_settings.pl2Color.x);
+                    ImGui::SliderFloat("Intensity##L", &m_settings.pl2Intensity, 0.f, 10.f);
+                }
+            }
         } else {
-            ImGui::TextDisabled("(nothing selected – click an object)");
+            ImGui::TextDisabled("(nothing selected – click an object or light)");
         }
         ImGui::End();
 
@@ -1181,6 +1314,40 @@ private:
                            m_camPos, view, proj, screenW, screenH);
         }
 
+        // Light gizmo overlay (translate-only)
+        if (m_selectedLight >= 0 && m_selectedLight < (int)m_lights.size()) {
+            SceneObject lightAdapter;
+            lightAdapter.transform.position = m_lights[m_selectedLight].position;
+            m_lightGizmo.render(lightAdapter, m_camPos, view, proj, screenW, screenH);
+        }
+
+        // Light billboards – drawn via ImGui foreground draw list
+        if (m_lightBillboardTexID != VK_NULL_HANDLE) {
+            ImDrawList* dl = ImGui::GetForegroundDrawList();
+            for (int i = 0; i < (int)m_lights.size(); ++i) {
+                Vec2 ss = worldToScreen(m_lights[i].position, view, proj, screenW, screenH);
+                if (ss.x < -screenW) continue;  // behind camera
+
+                const float half = 16.f;
+                ImVec2 tl = {ss.x - half, ss.y - half};
+                ImVec2 br = {ss.x + half, ss.y + half};
+
+                // Tint the billboard by the light's colour
+                Vec3 col = (i == 0) ? m_settings.pl1Color : m_settings.pl2Color;
+                ImU32 tint = IM_COL32(
+                    (int)(std::min(col.x, 1.f) * 255),
+                    (int)(std::min(col.y, 1.f) * 255),
+                    (int)(std::min(col.z, 1.f) * 255), 255);
+                dl->AddImage(reinterpret_cast<ImTextureID>(m_lightBillboardTexID),
+                             tl, br, {0,0}, {1,1}, tint);
+
+                // Selection ring
+                if (m_selectedLight == i)
+                    dl->AddCircle({ss.x, ss.y}, half + 4.f,
+                                  IM_COL32(255, 220, 50, 220), 16, 2.f);
+            }
+        }
+
         ImGui::Render();
     }
 
@@ -1222,13 +1389,45 @@ private:
                                cam, view, proj, sw, sh);
             }
 
-            // Click-to-select (only when gizmo didn't grab the click)
-            if (m_lmbJustDown && !m_gizmo.isDragging && !ImGui::GetIO().WantCaptureMouse) {
+            // Light gizmo interaction (translate only)
+            m_lightGizmo.mode = GizmoMode::Translate;
+            if (m_selectedLight >= 0 && m_selectedLight < (int)m_lights.size()) {
                 double mx, my;
                 glfwGetCursorPos(m_window, &mx, &my);
-                Vec3 ray = screenToWorldRay((float)mx, (float)my, sw, sh, view, proj);
-                int  hit = m_scene.pickObject(cam, ray);
-                m_scene.selected = hit; // -1 if nothing hit = deselect
+                SceneObject lightAdapter;
+                lightAdapter.transform.position = m_lights[m_selectedLight].position;
+                m_lightGizmo.update(mx, my, m_lmbDown, m_lmbJustDown,
+                                    ImGui::GetIO().WantCaptureMouse,
+                                    lightAdapter, cam, view, proj, sw, sh);
+                m_lights[m_selectedLight].position = lightAdapter.transform.position;
+            }
+
+            // Click-to-select: try billboard picking first, then scene objects
+            if (m_lmbJustDown && !m_gizmo.isDragging && !m_lightGizmo.isDragging
+                && !ImGui::GetIO().WantCaptureMouse) {
+                double mx, my;
+                glfwGetCursorPos(m_window, &mx, &my);
+
+                // Billboard hit test (2-D screen-space circle)
+                bool lightPicked = false;
+                for (int i = 0; i < (int)m_lights.size(); ++i) {
+                    Vec2 ss = worldToScreen(m_lights[i].position, view, proj, sw, sh);
+                    if (ss.x < -sw) continue;
+                    float dx = (float)mx - ss.x, dy = (float)my - ss.y;
+                    if (dx*dx + dy*dy < 16.f*16.f) {
+                        m_selectedLight  = i;
+                        m_scene.selected = -1;
+                        lightPicked      = true;
+                        break;
+                    }
+                }
+
+                if (!lightPicked) {
+                    Vec3 ray = screenToWorldRay((float)mx, (float)my, sw, sh, view, proj);
+                    int  hit = m_scene.pickObject(cam, ray);
+                    if (hit >= 0) m_selectedLight = -1;
+                    m_scene.selected = hit;
+                }
             }
 
             // Animate cube objects (indices 1,2,3 in the scene)
