@@ -106,3 +106,52 @@ VSync:  Off          → Immediate (or Mailbox as fallback)
 The main runtime implication is that **changing present mode requires swapchain recreation**, the same path already in place for window resize (`recreateSwapchain()`). So the plumbing is already there — you'd just store the chosen mode and pass it into `SwapchainDesc` on recreation.
 
 For this project, none of this is needed. It only becomes relevant when adding a settings menu.
+
+---
+
+## How does `CreateGeometry` differentiate between the cube, plane, and sphere if they all go into the same buffers?
+
+All three meshes share **one vertex buffer and one index buffer**. The trick is that each mesh is described by a `MeshHandle` — a lightweight struct that records a window into the shared index buffer:
+
+```cpp
+struct MeshHandle {
+    uint32_t indexOffset;  // first index in the shared index buffer
+    uint32_t indexCount;   // how many indices belong to this mesh
+};
+```
+
+`CreateGeometry` builds the buffers by calling each generator in sequence, and snapshots `idx.size()` before and after each call to record those window boundaries:
+
+```
+Combined index buffer:
+[ cube indices 0–35 ][ plane indices 36–41 ][ sphere indices 42–N ]
+       ^                      ^                       ^
+  cubeMesh                planeMesh               sphereMesh
+  .indexOffset = 0        .indexOffset = 36       .indexOffset = 42
+  .indexCount  = 36       .indexCount  = 6        .indexCount  = …
+```
+
+The vertex buffer is laid out the same way — all generators receive the *same* `verts` vector and each one appends to it. Crucially, every generator captures `uint32_t base = verts.size()` **before** it pushes its own vertices, then emits indices as `base + 0`, `base + 1`, etc. This makes the indices **absolute** with respect to the combined vertex buffer from the start, not relative to each mesh's own section.
+
+At draw time, `DrawSceneObjects` calls:
+
+```cpp
+cmd->DrawIndexed(obj.mesh.indexCount, 1, obj.mesh.indexOffset, 0, 0);
+```
+
+The `firstIndex` parameter (`indexOffset`) shifts into the correct region of the index buffer. Those indices already point to the right vertices. The vertex and index buffer bindings never change between objects — only `indexOffset`/`indexCount` differ per draw call.
+
+This pattern is called **sub-allocation into a monolithic buffer** (sometimes "mega-buffer"). The GPU binding overhead is minimal because `BindVertexBuffer` / `BindIndexBuffer` are called once per frame, not once per mesh.
+
+### What would change if I added a new mesh?
+
+1. Call your new `generateXxx(verts, idx)` in `CreateGeometry`, capturing `indexOffset` before and computing `indexCount` after — exactly the same pattern as cube/plane/sphere.
+2. Store a new `MeshHandle` member.
+3. Assign it when creating scene objects.
+
+The GPU buffers are static (created once at startup), so adding a mesh means recreating them. This is fine for a learning project. A production renderer would use a streaming/patch approach, but that is unnecessary complexity here.
+
+### Common mistakes
+
+- **Forgetting `base`:** If a generator starts indices from `0` instead of `verts.size()`, it will reference the wrong vertices once it is not the first mesh in the buffer.
+- **Using `vertexOffset` instead of absolute indices:** Vulkan's `vkCmdDrawIndexed` has a `vertexOffset` parameter (the `0` in the call above) that shifts all indices by a constant. You could use that to keep per-mesh indices starting from `0`, but then `indexOffset` alone wouldn't be enough — you'd also need to track a `vertexOffset` per mesh. The absolute-index approach used here avoids that extra field.
