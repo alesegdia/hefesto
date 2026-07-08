@@ -41,209 +41,10 @@
 #include <cmath>
 #include <string>
 
-// ============================================================================
-// Vertex layout
-// ============================================================================
+#include "types.h"
 
-struct Vertex {
-    Vec3 position;
-    Vec3 normal;
-    Vec2 texCoord;
-};
-
-// ============================================================================
-// Grid vertex layout (position + flat colour, no normal/uv needed)
-// ============================================================================
-
-struct GridVertex {
-    Vec3 position;
-    Vec3 color;
-};
-
-// ============================================================================
-// Push constants & UBOs
-// ============================================================================
-
-struct ShadowPushConstants {
-    Mat4 lightSpaceMatrix;
-    Mat4 model;
-};
-
-// Lighting push constants: 3 mat4 + 1 vec4 = 208 bytes (< Vulkan min 256 B)
-struct LightingPushConstants {
-    Mat4 model;
-    Mat4 viewProj;          // pre-multiplied proj * view
-    Mat4 lightSpaceMatrix;
-    Vec4 objectColor;       // rgb = material colour, a = unused
-};
-
-struct BlurPushConstants {
-    float directionX;
-    float directionY;
-    float blurScale;
-    float pad;
-};
-
-struct CompositePushConstants {
-    float bloomIntensity;
-    float exposure;
-    float gamma;
-    float pad;
-};
-
-struct GridPushConstants {
-    Mat4 viewProj;
-};
-
-struct SceneUBO {
-    Vec4 viewPos;         // xyz = position, w = time
-    Vec4 ambientColor;    // xyz = color, w = shadowBias
-    Vec4 objectColor;     // .w = bloomThreshold  (.rgb unused – overridden by push constant)
-};
-
-struct Light {
-    Vec4 position;  // w=0 directional, w=1 point
-    Vec4 color;     // w=intensity
-    Vec4 params;    // x=radius
-};
-
-struct LightUBO {
-    Light lights[4];
-    int numLights;
-    int pad1, pad2, pad3;
-};
-
-// ============================================================================
-// Debug / tweak settings
-// ============================================================================
-
-// ============================================================================
-// Light scene object – wraps a moveable point light for gizmo / billboard use
-// ============================================================================
-
-struct LightObject {
-    std::string name;
-    Vec3        position;
-};
-
-struct DebugSettings {
-    bool  shadowsEnabled    = true;
-    bool  lightingEnabled   = true;
-    bool  bloomEnabled      = true;
-    bool  showGrid          = true;
-    float bloomThreshold    = 0.8f;
-    float bloomIntensity    = 0.5f;
-    float blurScale         = 1.0f;
-    float exposure          = 1.0f;
-    float gamma             = 2.2f;
-    float shadowBias        = 0.001f;
-    bool  animateObjects     = false;
-    bool  animateLights     = true;
-    float ambientIntensity  = 0.03f;
-    float dirLightIntensity = 2.0f;
-    Vec3  dirLightColor     = {1.0f, 0.95f, 0.8f};
-    float pl1Intensity      = 3.0f;
-    Vec3  pl1Color          = {1.0f, 0.3f, 0.1f};
-    float pl2Intensity      = 3.0f;
-    Vec3  pl2Color          = {0.1f, 0.3f, 1.0f};
-};
-
-// ============================================================================
-// Constants
-// ============================================================================
-
-constexpr uint32_t WIDTH           = 1280;
-constexpr uint32_t HEIGHT          = 720;
-constexpr uint32_t SHADOW_MAP_SIZE = 2048;
-constexpr uint32_t MAX_FRAMES      = 2;
-
-// ============================================================================
-// Geometry helpers
-// ============================================================================
-
-static void generateCube(std::vector<Vertex>& verts, std::vector<uint32_t>& idx) {
-    const float normals[6][3] = {
-        { 0, 0, 1}, { 0, 0,-1}, { 0, 1, 0},
-        { 0,-1, 0}, { 1, 0, 0}, {-1, 0, 0}
-    };
-    const float pos[6][4][3] = {
-        {{-0.5f,-0.5f, 0.5f},{ 0.5f,-0.5f, 0.5f},{ 0.5f, 0.5f, 0.5f},{-0.5f, 0.5f, 0.5f}},
-        {{ 0.5f,-0.5f,-0.5f},{-0.5f,-0.5f,-0.5f},{-0.5f, 0.5f,-0.5f},{ 0.5f, 0.5f,-0.5f}},
-        {{-0.5f, 0.5f, 0.5f},{ 0.5f, 0.5f, 0.5f},{ 0.5f, 0.5f,-0.5f},{-0.5f, 0.5f,-0.5f}},
-        {{-0.5f,-0.5f,-0.5f},{ 0.5f,-0.5f,-0.5f},{ 0.5f,-0.5f, 0.5f},{-0.5f,-0.5f, 0.5f}},
-        {{ 0.5f,-0.5f, 0.5f},{ 0.5f,-0.5f,-0.5f},{ 0.5f, 0.5f,-0.5f},{ 0.5f, 0.5f, 0.5f}},
-        {{-0.5f,-0.5f,-0.5f},{-0.5f,-0.5f, 0.5f},{-0.5f, 0.5f, 0.5f},{-0.5f, 0.5f,-0.5f}},
-    };
-    const float uv[4][2] = {{0,0},{1,0},{1,1},{0,1}};
-    for (int f = 0; f < 6; ++f) {
-        uint32_t base = static_cast<uint32_t>(verts.size());
-        for (int v = 0; v < 4; ++v) {
-            verts.push_back({ {pos[f][v][0], pos[f][v][1], pos[f][v][2]},
-                              {normals[f][0], normals[f][1], normals[f][2]},
-                              {uv[v][0], uv[v][1]} });
-        }
-        idx.push_back(base); idx.push_back(base+1); idx.push_back(base+2);
-        idx.push_back(base+2); idx.push_back(base+3); idx.push_back(base);
-    }
-}
-
-static void generatePlane(std::vector<Vertex>& verts, std::vector<uint32_t>& idx, float sz) {
-    float h = sz * 0.5f;
-    uint32_t base = static_cast<uint32_t>(verts.size());
-    verts.push_back({{-h, 0, -h},{0,1,0},{0,0}});
-    verts.push_back({{ h, 0, -h},{0,1,0},{1,0}});
-    verts.push_back({{ h, 0,  h},{0,1,0},{1,1}});
-    verts.push_back({{-h, 0,  h},{0,1,0},{0,1}});
-    idx.push_back(base); idx.push_back(base+2); idx.push_back(base+1);
-    idx.push_back(base); idx.push_back(base+3); idx.push_back(base+2);
-}
-
-static void generateSphere(std::vector<Vertex>& verts, std::vector<uint32_t>& idx,
-                            float radius, int segs, int rings) {
-    uint32_t base = static_cast<uint32_t>(verts.size());
-    for (int y = 0; y <= rings; ++y) {
-        for (int x = 0; x <= segs; ++x) {
-            float xs = (float)x / segs, ys = (float)y / rings;
-            float xp = std::cos(xs*2.f*PI) * std::sin(ys*PI);
-            float yp = std::cos(ys*PI);
-            float zp = std::sin(xs*2.f*PI) * std::sin(ys*PI);
-            verts.push_back({{xp*radius,yp*radius,zp*radius},{xp,yp,zp},{xs,ys}});
-        }
-    }
-    for (int y = 0; y < rings; ++y) {
-        for (int x = 0; x < segs; ++x) {
-            uint32_t i0 = base + y*(segs+1)+x,  i1 = i0+1;
-            uint32_t i2 = base + (y+1)*(segs+1)+x, i3 = i2+1;
-            idx.push_back(i0); idx.push_back(i1); idx.push_back(i2);
-            idx.push_back(i1); idx.push_back(i3); idx.push_back(i2);
-        }
-    }
-}
-
-static void generateGrid(std::vector<GridVertex>& verts, int halfExt, float y) {
-    float lo = -(float)halfExt;
-    float hi =  (float)halfExt;
-    // Lines parallel to the X axis (sweep along Z)
-    for (int i = -halfExt; i <= halfExt; ++i) {
-        float z = (float)i;
-        Vec3 col;
-        if (i == 0)       col = {0.7f, 0.15f, 0.15f};  // X axis – red
-        else if (i % 5 == 0) col = {0.5f, 0.5f, 0.5f}; // major line
-        else              col = {0.25f, 0.25f, 0.25f};  // minor line
-        verts.push_back({{lo, y, z}, col});
-        verts.push_back({{hi, y, z}, col});
-    }
-    // Lines parallel to the Z axis (sweep along X)
-    for (int i = -halfExt; i <= halfExt; ++i) {
-        float x = (float)i;
-        Vec3 col;
-        if (i == 0)       col = {0.15f, 0.15f, 0.7f};  // Z axis – blue
-        else if (i % 5 == 0) col = {0.5f, 0.5f, 0.5f};
-        else              col = {0.25f, 0.25f, 0.25f};
-        verts.push_back({{x, y, lo}, col});
-        verts.push_back({{x, y, hi}, col});
-    }
-}
+#include "geometry.h"
+#include "camera.h"
 
 // ============================================================================
 // File utility
@@ -326,6 +127,22 @@ private:
     std::unique_ptr<rhi::Shader>     m_gridFragShader;
     uint32_t                         m_gridVertexCount = 0;
 
+    // --- Gizmo (rendered via RHI, not ImGui draw-list) ---
+    // Two separate pipelines: LineList for axes/rings, TriangleList for
+    // arrowheads, box caps, and plane quads.
+    // Both buffers are CpuToGpu and rebuilt every frame via BuildGeometry().
+    std::unique_ptr<rhi::Buffer>     m_gizmoLineBuffer;   // LineList vertices
+    std::unique_ptr<rhi::Buffer>     m_gizmoTriBuffer;    // TriangleList vertices
+    std::unique_ptr<rhi::Pipeline>   m_gizmoLinePipeline;
+    std::unique_ptr<rhi::Pipeline>   m_gizmoTriPipeline;
+    std::unique_ptr<rhi::Shader>     m_gizmoVertShader;
+    std::unique_ptr<rhi::Shader>     m_gizmoFragShader;
+    uint32_t                         m_gizmoLineCount = 0;
+    uint32_t                         m_gizmoTriCount  = 0;
+    // CPU-side staging vectors (rebuilt each frame in BuildGizmoGeometry)
+    std::vector<GizmoVertex>         m_gizmoLineVerts;
+    std::vector<GizmoVertex>         m_gizmoTriVerts;
+
     // --- Shared sampler ---
     std::unique_ptr<rhi::Sampler>    m_linearSampler;
 
@@ -366,14 +183,7 @@ private:
     bool m_lmbJustDown = false;
 
     // --- Free-fly camera ---
-    Vec3  m_camPos     = {4.f, 3.f, 6.f};
-    float m_camYaw     = -100.f * DEG2RAD;  // radians
-    float m_camPitch   = -20.f  * DEG2RAD;  // radians
-    bool  m_rmb        = false;             // right mouse button (look mode)
-    double m_prevMouseX = 0.0;
-    double m_prevMouseY = 0.0;
-    float m_camSpeed    = 5.f;              // units/sec
-    float m_mouseSens   = 0.002f;
+    Camera m_camera;
 
     // ========================================================================
     //  Initialisation
@@ -417,6 +227,7 @@ private:
         std::cout << "[Init] Blur\n";       CreateBlurResources();
         std::cout << "[Init] Composite\n";  CreateCompositeResources();
         std::cout << "[Init] Grid\n";        CreateGridResources();
+        std::cout << "[Init] Gizmo\n";       CreateGizmoResources();
         std::cout << "[Init] UBOs\n";       CreateUniformBuffers();
         std::cout << "[Init] Sync\n";       CreateSyncObjects();
         std::cout << "[Init] Done\n";
@@ -770,9 +581,92 @@ private:
         m_gridPipeline = m_device->CreatePipeline(pd);
     }
 
+    // ========================================================================
+    //  Gizmo resources
+    // ========================================================================
+    //
+    // The gizmo renders as 3D world-space geometry inside the lighting pass,
+    // after the scene objects and grid.  Two pipelines are used because Vulkan
+    // cannot change primitive topology mid-pass:
+    //
+    //   LineList pipeline    – axis shafts and rotation rings
+    //   TriangleList pipeline – arrowheads (cones), scale box-caps, plane quads
+    //
+    // Vertex format: GizmoVertex { Vec3 position, Vec4 color }
+    // Depth test is disabled so the gizmo always renders on top of geometry.
+    // Alpha blending is enabled for the semi-transparent plane handles.
+    //
+    // Synchronisation: both buffers are CpuToGpu (host-visible).
+    // UploadData() is called each frame before command-buffer recording so
+    // the GPU always sees fresh geometry.
+    // ========================================================================
+
+    void CreateGizmoResources() {
+        constexpr uint32_t kMaxGizmoVerts = 2048;
+
+        rhi::BufferDesc lbd;
+        lbd.size        = kMaxGizmoVerts * sizeof(GizmoVertex);
+        lbd.usage       = rhi::BufferUsage::VertexBuffer;
+        lbd.memoryUsage = rhi::MemoryUsage::CpuToGpu;
+        lbd.debugName   = "GizmoLineBuffer";
+        m_gizmoLineBuffer = m_device->CreateBuffer(lbd);
+
+        rhi::BufferDesc tbd;
+        tbd.size        = kMaxGizmoVerts * sizeof(GizmoVertex);
+        tbd.usage       = rhi::BufferUsage::VertexBuffer;
+        tbd.memoryUsage = rhi::MemoryUsage::CpuToGpu;
+        tbd.debugName   = "GizmoTriBuffer";
+        m_gizmoTriBuffer = m_device->CreateBuffer(tbd);
+
+        auto vc = readFile("shaders/gizmo.vert.spv");
+        auto fc = readFile("shaders/gizmo.frag.spv");
+        rhi::ShaderDesc gvd; gvd.stage = rhi::ShaderStage::Vertex;
+        gvd.code = reinterpret_cast<const uint32_t*>(vc.data());
+        gvd.codeSize = vc.size(); gvd.entryPoint = "main";
+        m_gizmoVertShader = m_device->CreateShader(gvd);
+        rhi::ShaderDesc gfd; gfd.stage = rhi::ShaderStage::Fragment;
+        gfd.code = reinterpret_cast<const uint32_t*>(fc.data());
+        gfd.codeSize = fc.size(); gfd.entryPoint = "main";
+        m_gizmoFragShader = m_device->CreateShader(gfd);
+
+        std::vector<rhi::VertexInputBinding>   bindings   = {{0, sizeof(GizmoVertex), false}};
+        std::vector<rhi::VertexInputAttribute> attributes = {
+            {0, 0, rhi::Format::R32G32B32_FLOAT,    offsetof(GizmoVertex, position)},
+            {1, 0, rhi::Format::R32G32B32A32_FLOAT, offsetof(GizmoVertex, color)  },
+        };
+
+        rhi::ColorBlendAttachment ba{};
+        ba.blendEnable         = true;
+        ba.srcColorBlendFactor = rhi::BlendFactor::SrcAlpha;
+        ba.dstColorBlendFactor = rhi::BlendFactor::OneMinusSrcAlpha;
+        ba.colorBlendOp        = rhi::BlendOp::Add;
+        ba.srcAlphaBlendFactor = rhi::BlendFactor::One;
+        ba.dstAlphaBlendFactor = rhi::BlendFactor::Zero;
+        ba.alphaBlendOp        = rhi::BlendOp::Add;
+
+        rhi::PipelineDesc lpd;
+        lpd.vertexShader   = m_gizmoVertShader.get();
+        lpd.fragmentShader = m_gizmoFragShader.get();
+        lpd.renderPass     = m_lightingRenderPass.get();
+        lpd.topology       = rhi::PrimitiveTopology::LineList;
+        lpd.vertexBindings    = bindings;
+        lpd.vertexAttributes  = attributes;
+        lpd.depthStencil.depthTestEnable  = false;
+        lpd.depthStencil.depthWriteEnable = false;
+        lpd.rasterization.cullMode = rhi::CullMode::None;
+        lpd.colorBlend.attachments = {ba, ba};
+        lpd.debugName = "GizmoLinePipeline";
+        m_gizmoLinePipeline = m_device->CreatePipeline(lpd);
+
+        rhi::PipelineDesc tpd = lpd;
+        tpd.topology  = rhi::PrimitiveTopology::TriangleList;
+        tpd.debugName = "GizmoTriPipeline";
+        m_gizmoTriPipeline = m_device->CreatePipeline(tpd);
+    }
+
     void CreateUniformBuffers() {
         rhi::BufferDesc bd;
-        bd.usage = rhi::BufferUsage::UniformBuffer;
+        bd.usage       = rhi::BufferUsage::UniformBuffer;
         bd.memoryUsage = rhi::MemoryUsage::CpuToGpu;
         bd.size = sizeof(SceneUBO);
         bd.debugName = "SceneUBO";
@@ -905,71 +799,6 @@ private:
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
-    // Free-fly camera: returns current position
-    Vec3 CameraPosition() const { return m_camPos; }
-
-    // Camera forward/right/up from yaw+pitch
-    Vec3 CamForward() const {
-        return Vec3{
-            std::cos(m_camPitch) * std::sin(m_camYaw),
-            std::sin(m_camPitch),
-            std::cos(m_camPitch) * std::cos(m_camYaw)
-        }.normalized();
-    }
-    Vec3 CamRight() const {
-        return cross(CamForward(), {0,1,0}).normalized();
-    }
-
-    Mat4 BuildView() const {
-        Vec3 fwd = CamForward();
-        return lookAt(m_camPos, m_camPos + fwd, {0,1,0});
-    }
-
-    // Update free-fly camera each frame
-    void UpdateCamera(float dt) {
-        if (ImGui::GetIO().WantCaptureKeyboard) return;
-
-        Vec3 fwd   = CamForward();
-        Vec3 right = CamRight();
-        float speed = m_camSpeed * dt;
-        // Holding Shift doubles speed
-        if (glfwGetKey(m_window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS) speed *= 3.f;
-
-        if (glfwGetKey(m_window, GLFW_KEY_W) == GLFW_PRESS) m_camPos += fwd   * speed;
-        if (glfwGetKey(m_window, GLFW_KEY_S) == GLFW_PRESS) m_camPos -= fwd   * speed;
-        if (glfwGetKey(m_window, GLFW_KEY_D) == GLFW_PRESS) m_camPos += right * speed;
-        if (glfwGetKey(m_window, GLFW_KEY_A) == GLFW_PRESS) m_camPos -= right * speed;
-        if (glfwGetKey(m_window, GLFW_KEY_SPACE) == GLFW_PRESS) m_camPos.y += speed;
-        if (glfwGetKey(m_window, GLFW_KEY_C)     == GLFW_PRESS) m_camPos.y -= speed;
-
-        // Mouse look – only while right mouse button is held
-        bool rmbNow = glfwGetMouseButton(m_window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
-        double mx, my;
-        glfwGetCursorPos(m_window, &mx, &my);
-        if (rmbNow) {
-            if (!m_rmb) {
-                // Button just pressed – capture cursor and record position
-                glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-                m_prevMouseX = mx;
-                m_prevMouseY = my;
-            } else {
-                double dx = mx - m_prevMouseX;
-                double dy = my - m_prevMouseY;
-                m_camYaw   -= static_cast<float>(dx) * m_mouseSens;
-                m_camPitch -= static_cast<float>(dy) * m_mouseSens;
-                // Clamp pitch to avoid gimbal lock
-                const float maxPitch = 89.f * DEG2RAD;
-                if (m_camPitch >  maxPitch) m_camPitch =  maxPitch;
-                if (m_camPitch < -maxPitch) m_camPitch = -maxPitch;
-            }
-            m_prevMouseX = mx;
-            m_prevMouseY = my;
-        } else if (m_rmb) {
-            glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-        }
-        m_rmb = rmbNow;
-    }
-
     Mat4 GetLightSpaceMatrix() const {
         Vec3 lp = Vec3{-1,-1,-1} * -10.f;
         return multiply(ortho(-10.f,10.f,-10.f,10.f,0.1f,50.f),
@@ -977,7 +806,7 @@ private:
     }
 
     void UpdateUniforms() {
-        Vec3 cam = m_camPos;
+        Vec3 cam = m_camera.position;
 
         SceneUBO su;
         su.viewPos      = {cam.x, cam.y, cam.z, m_time};
@@ -1061,8 +890,8 @@ private:
         cmd->Begin();
         auto ext  = m_swapchain->GetExtent();
         float asp = (float)ext.width / (float)ext.height;
-        Vec3  cam = m_camPos;
-        Mat4  view= BuildView();
+        Vec3  cam = m_camera.position;
+        Mat4  view= m_camera.BuildView();
         Mat4  proj= perspective(0.785f, asp, 0.1f, 100.f);
         Mat4  ls  = GetLightSpaceMatrix();
 
@@ -1106,6 +935,33 @@ private:
             cmd->BindVertexBuffer(m_vertexBuffer.get());
             cmd->BindIndexBuffer(m_indexBuffer.get(), rhi::IndexType::Uint32);
         }
+
+        // Gizmo overlay (3D world-space, always on top — depth test disabled)
+        // The vertex data was already uploaded to CpuToGpu buffers by
+        // BuildGizmoGeometry() earlier this frame.
+        // GizmoPushConstants carries the same viewProj as the grid.
+        if (m_gizmoLineCount > 0) {
+            cmd->BindPipeline(m_gizmoLinePipeline.get());
+            cmd->BindVertexBuffer(m_gizmoLineBuffer.get());
+            GizmoPushConstants gpc;
+            gpc.viewProj = multiply(proj, view);
+            cmd->PushConstants(rhi::ShaderStage::Vertex, 0, sizeof(gpc), &gpc);
+            cmd->Draw(m_gizmoLineCount, 1, 0, 0);
+        }
+        if (m_gizmoTriCount > 0) {
+            cmd->BindPipeline(m_gizmoTriPipeline.get());
+            cmd->BindVertexBuffer(m_gizmoTriBuffer.get());
+            GizmoPushConstants gpc;
+            gpc.viewProj = multiply(proj, view);
+            cmd->PushConstants(rhi::ShaderStage::Vertex, 0, sizeof(gpc), &gpc);
+            cmd->Draw(m_gizmoTriCount, 1, 0, 0);
+        }
+        if (m_gizmoLineCount > 0 || m_gizmoTriCount > 0) {
+            // Restore scene vertex/index buffers
+            cmd->BindVertexBuffer(m_vertexBuffer.get());
+            cmd->BindIndexBuffer(m_indexBuffer.get(), rhi::IndexType::Uint32);
+        }
+
         cmd->EndRenderPass();
 
         // Passes 3 & 4: Blur (ping-pong)
@@ -1155,6 +1011,55 @@ private:
 
         cmd->EndRenderPass();
         cmd->End();
+    }
+
+    // ========================================================================
+    //  Gizmo geometry build (called every frame before RecordCommandBuffer)
+    // ========================================================================
+    //
+    // CPU flow:
+    //   1. Clear staging vectors m_gizmoLineVerts / m_gizmoTriVerts
+    //   2. Call Gizmo::BuildGeometry() for the selected scene object
+    //   3. Call Gizmo::BuildGeometry() for the selected light (if any)
+    //   4. Upload each non-empty vector to the corresponding CpuToGpu buffer
+    //
+    // GPU flow: RecordCommandBuffer() then binds these buffers and issues
+    // Draw() calls with push-constant viewProj matrix.
+    // ========================================================================
+
+    void BuildGizmoGeometry(const Mat4& view, const Mat4& proj, float sw, float sh) {
+        m_gizmoLineVerts.clear();
+        m_gizmoTriVerts.clear();
+
+        Vec3 cam = m_camera.position;
+
+        // Selected scene object gizmo
+        if (m_scene.selected >= 0 &&
+            m_scene.selected < static_cast<int>(m_scene.objects.size())) {
+            m_gizmo.BuildGeometry(m_scene.objects[m_scene.selected],
+                                   cam, view, proj, sw, sh,
+                                   m_gizmoLineVerts, m_gizmoTriVerts);
+        }
+
+        // Selected light gizmo (use a dummy SceneObject with just the position)
+        if (m_selectedLight >= 0 &&
+            m_selectedLight < static_cast<int>(m_lights.size())) {
+            SceneObject lightAdapter;
+            lightAdapter.transform.position = m_lights[m_selectedLight].position;
+            m_lightGizmo.BuildGeometry(lightAdapter,
+                                        cam, view, proj, sw, sh,
+                                        m_gizmoLineVerts, m_gizmoTriVerts);
+        }
+
+        m_gizmoLineCount = static_cast<uint32_t>(m_gizmoLineVerts.size());
+        m_gizmoTriCount  = static_cast<uint32_t>(m_gizmoTriVerts.size());
+
+        if (m_gizmoLineCount > 0)
+            m_gizmoLineBuffer->UploadData(m_gizmoLineVerts.data(),
+                                          m_gizmoLineCount * sizeof(GizmoVertex));
+        if (m_gizmoTriCount > 0)
+            m_gizmoTriBuffer->UploadData(m_gizmoTriVerts.data(),
+                                         m_gizmoTriCount * sizeof(GizmoVertex));
     }
 
     // ========================================================================
@@ -1269,8 +1174,8 @@ private:
             ImGui::TextDisabled("RMB + drag: look");
             ImGui::TextDisabled("WASD: move   Space/C: up/down");
             ImGui::TextDisabled("Shift: fast");
-            ImGui::SliderFloat("Speed", &m_camSpeed, 0.5f, 50.f);
-            ImGui::SliderFloat("Sensitivity", &m_mouseSens, 0.0005f, 0.005f, "%.4f");
+            ImGui::SliderFloat("Speed", &m_camera.speed, 0.5f, 50.f);
+            ImGui::SliderFloat("Sensitivity", &m_camera.sensitivity, 0.0005f, 0.005f, "%.4f");
         }
         if (ImGui::CollapsingHeader("Bloom", ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::Checkbox("Enable##b",        &m_settings.bloomEnabled);
@@ -1308,18 +1213,8 @@ private:
         }
         ImGui::End();
 
-        // Gizmo overlay (drawn into ImGui foreground Draw list)
-        if (m_scene.selected >= 0 && m_scene.selected < (int)m_scene.objects.size()) {
-            m_gizmo.render(m_scene.objects[m_scene.selected],
-                           m_camPos, view, proj, screenW, screenH);
-        }
-
-        // Light gizmo overlay (translate-only)
-        if (m_selectedLight >= 0 && m_selectedLight < (int)m_lights.size()) {
-            SceneObject lightAdapter;
-            lightAdapter.transform.position = m_lights[m_selectedLight].position;
-            m_lightGizmo.render(lightAdapter, m_camPos, view, proj, screenW, screenH);
-        }
+        // Gizmo is now rendered via RHI (BuildGizmoGeometry + RecordCommandBuffer).
+        // No ImGui draw-list calls needed here.
 
         // Light billboards – drawn via ImGui foreground Draw list
         if (m_lightBillboardTexID != VK_NULL_HANDLE) {
@@ -1364,7 +1259,7 @@ private:
             lastTime = now;
             m_time  += dt;
 
-            UpdateCamera(dt);
+            m_camera.Update(m_window, dt);
 
             // Update mouse button state
             bool lmbNow   = glfwGetMouseButton(m_window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
@@ -1375,8 +1270,8 @@ private:
             auto  ext = m_swapchain->GetExtent();
             float sw  = (float)ext.width;
             float sh  = (float)ext.height;
-            Vec3  cam = m_camPos;
-            Mat4  view= BuildView();
+            Vec3  cam = m_camera.position;
+            Mat4  view= m_camera.BuildView();
             Mat4  proj= perspective(0.785f, sw/sh, 0.1f, 100.f);
 
             // Gizmo interaction for selected object
@@ -1443,6 +1338,7 @@ private:
             }
 
             BuildImGui(sw, sh, view, proj);
+            BuildGizmoGeometry(view, proj, sw, sh);
             DrawFrame();
         }
         m_device->WaitIdle();

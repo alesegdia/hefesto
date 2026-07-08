@@ -76,6 +76,7 @@ target_link_libraries(HefestoRHI
         vk-bootstrap::vk-bootstrap
         GPUOpen::VulkanMemoryAllocator
 )
+set_target_properties(HefestoRHI PROPERTIES FOLDER "Engine")
 
 # Main executable (legacy)
 add_executable(${PROJECT_NAME} src/main.cpp)
@@ -100,9 +101,17 @@ foreach(SAMPLE ${SAMPLE_DIRS})
         endforeach()
         string(APPEND SAMPLE_TARGET_NAME "Demo")
 
-        add_executable(${SAMPLE_TARGET_NAME} samples/${SAMPLE}/main.cpp)
+        file(GLOB_RECURSE SAMPLE_SOURCES
+            samples/${SAMPLE}/*.cpp
+            samples/${SAMPLE}/*.h
+            samples/${SAMPLE}/*.hpp
+        )
+        add_executable(${SAMPLE_TARGET_NAME} ${SAMPLE_SOURCES})
         target_link_libraries(${SAMPLE_TARGET_NAME} PRIVATE HefestoRHI)
-        set_target_properties(${SAMPLE_TARGET_NAME} PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+        set_target_properties(${SAMPLE_TARGET_NAME} PROPERTIES
+            VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+            FOLDER "Samples"
+        )
 
         if(SAMPLE STREQUAL "advanced_lighting")
             target_sources(${SAMPLE_TARGET_NAME} PRIVATE
